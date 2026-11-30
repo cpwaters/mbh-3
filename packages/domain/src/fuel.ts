@@ -155,3 +155,42 @@ export function describePriceFloor(floor: LoadPriceFloor): string {
 }
 
 export const METRES_PER_MILE = 1609.344;
+
+// What a load was checked against when it was posted, kept on the load.
+export interface LoadFuelFloor {
+  minimumPence: number;
+  pencePerLitre: number;
+  area: string | null;
+  distanceMiles: number;
+  vehicleSize: LoadVehicleSize;
+}
+
+export function fuelFloorRecord(floor: LoadPriceFloor): LoadFuelFloor {
+  return {
+    minimumPence: floor.minimumPence,
+    pencePerLitre: floor.diesel.pencePerLitre,
+    area: floor.diesel.area,
+    distanceMiles: Math.round(floor.distanceMiles),
+    vehicleSize: floor.vehicleSize,
+  };
+}
+
+// A load taken off the board because, on the route the server worked out,
+// its price is below the diesel it needs (it got past the form's check).
+export interface LoadFuelHold {
+  minimumPence: number;
+  distanceMiles: number;
+  heldAt: string;
+}
+
+// The server's route may differ a little from the one the form used, so a
+// load is only held when it is clearly short: more than 10% under.
+export const FUEL_HOLD_TOLERANCE = 0.9;
+
+export function shouldHoldForFuel(pricePence: number, floor: LoadPriceFloor): boolean {
+  return pricePence < floor.minimumPence * FUEL_HOLD_TOLERANCE;
+}
+
+// The longest loaded leg the form will accept, in miles. Lands End to John
+// o' Groats is about 840.
+export const MAX_LOAD_DISTANCE_MILES = 1500;

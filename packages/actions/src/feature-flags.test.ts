@@ -13,6 +13,7 @@ describe('setFeatureFlag', () => {
     expect(await h.store.getDoc('platformConfig/features')).toEqual({
       ratings: true,
       dualOperator: false,
+      fuelMinimum: false,
       updatedAt: FIXED_NOW,
     });
 

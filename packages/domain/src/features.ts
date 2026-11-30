@@ -9,11 +9,14 @@ export interface FeatureFlags {
   // its own "Dual Operator" banner and one plan, Dual Operator Unlimited. Off: it is shown as a
   // carrier and offered the shipper and Driver plans, as before.
   dualOperator: boolean;
+  // A load cannot be posted for less than the diesel for its loaded leg.
+  // Needs the Fuel Finder credentials on the server for the diesel prices.
+  fuelMinimum: boolean;
 }
 
 export type FeatureKey = keyof FeatureFlags;
 
-export const DEFAULT_FEATURE_FLAGS: FeatureFlags = { ratings: false, dualOperator: false };
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = { ratings: false, dualOperator: false, fuelMinimum: false };
 
 export interface FeatureInfo {
   key: FeatureKey;
@@ -34,6 +37,12 @@ export const FEATURES: readonly FeatureInfo[] = [
     label: 'Dual Operator accounts',
     description:
       'A Dual Operator is a company signed up as both shipper and carrier. On: it gets its own Dual Operator banner and one plan only, Dual Operator Unlimited (unlimited posting and pick-ups). Off: it is shown as a carrier and offered the shipper and Driver plans.',
+  },
+  {
+    key: 'fuelMinimum',
+    label: 'Minimum load price (fuel cost)',
+    description:
+      'A load cannot be posted for less than the diesel for its loaded leg, in the vehicle size the shipper chose, at the median diesel price in the collection area (motorway services included). Shippers see the minimum as they fill in the form. Needs the Fuel Finder credentials on the server.',
   },
 ];
 
