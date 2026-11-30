@@ -73,6 +73,7 @@ async function main(): Promise<void> {
     mailer,
     objectStorage: new InMemoryObjectStorage(),
     planCatalog: null,
+    fuelPrices: null,
     now: () => new Date().toISOString(),
     newId: deps.newId, // shared counter -> no audit id collision
   });
@@ -123,6 +124,7 @@ async function main(): Promise<void> {
     mailer,
     objectStorage: new InMemoryObjectStorage(),
     planCatalog: null,
+    fuelPrices: null,
     now: () => new Date().toISOString(),
     newId: deps.newId,
   });

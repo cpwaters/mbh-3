@@ -131,6 +131,13 @@ jobs:
             echo "STRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY }}" >> functions/.env
             echo "drain -> Stripe prices configured"
           fi
+          # Fuel Finder credentials: keep the diesel price index behind the
+          # minimum load price. Without them no index is kept.
+          if [ -n "${{ secrets.FUEL_FINDER_CLIENT_ID }}" ]; then
+            echo "FUEL_FINDER_CLIENT_ID=${{ secrets.FUEL_FINDER_CLIENT_ID }}" >> functions/.env
+            echo "FUEL_FINDER_CLIENT_SECRET=${{ secrets.FUEL_FINDER_CLIENT_SECRET }}" >> functions/.env
+            echo "drain -> Fuel Finder configured"
+          fi
       - run: pnpm exec firebase deploy --only functions,hosting,firestore --project mybackhaul-app --non-interactive
       - run: pnpm smoke:prod
         env:

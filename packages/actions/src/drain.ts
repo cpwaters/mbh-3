@@ -42,10 +42,12 @@ import type {
   Mailer,
   MailAttachment,
   ObjectStorageReader,
+  FuelPriceSource,
   PlanCatalog,
   RouteProvider,
 } from '@mbh/provider-interfaces';
 import { samplePhotoPng, sampleSignaturePng } from './sample-pod-images.js';
+import { runFuelSync, type FuelSyncOutcome } from './fuel-sync.js';
 
 // The scheduled drain's logic, pure of the vendor SDKs and the clock so it
 // runs against the in-memory providers in CI and against Firestore + the real
@@ -61,6 +63,9 @@ export interface DrainDeps {
   // Stripe, for plan price changes. null until the server has a Stripe key:
   // a price change then fails with that reason instead of waiting forever.
   planCatalog: PlanCatalog | null;
+  // Fuel Finder, for the diesel price index behind the minimum load price.
+  // null until the server has the Fuel Finder credentials: no index is kept.
+  fuelPrices: FuelPriceSource | null;
   now(): string; // ISO-8601 UTC
   newId(prefix: string): string;
 }
@@ -74,6 +79,7 @@ export interface DrainSummary {
   retried: number; // recoverable failure, left pending for the next run
   failed: number; // permanently gave up
   skipped: number; // lost the claim race / nothing to do
+  fuel: FuelSyncOutcome; // what the fuel index refresh did this run
 }
 
 // Bound the work per invocation (the 1-minute schedule keeps draining) and the
@@ -91,6 +97,7 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     retried: 0,
     failed: 0,
     skipped: 0,
+    fuel: 'off',
   };
 
   summary.reclaimed = await reclaimStale(deps);
@@ -106,6 +113,8 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     summary[outcome] += 1;
   }
 
+  // After the queued work: one step of keeping the diesel index fresh.
+  summary.fuel = await runFuelSync(deps);
   return summary;
 }
 
