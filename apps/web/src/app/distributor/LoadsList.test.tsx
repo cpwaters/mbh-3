@@ -35,6 +35,7 @@ const fulfilledLoad: ShipperLoad = {
   deliveryTime: '17:00',
   status: 'fulfilled',
   needsClosureBackfill: false,
+  fuelHold: null,
 };
 
 // Stands in for CreateLoad at /create — just surfaces the router state it

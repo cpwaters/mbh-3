@@ -2,6 +2,14 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MapPin, Box, Building, Truck, CreditCard, PoundSterling, Info, AlertCircle } from 'lucide-react';
 import { genRequestId } from '@mbh/client';
+import {
+  describePriceFloor,
+  formatGbp,
+  FUEL_FINDER_CREDIT,
+  isLoadVehicleSize,
+  loadPriceFloor,
+  type LoadVehicleSize,
+} from '@mbh/domain';
 import { useApp } from '../context';
 import { dispatchAction } from '../../lib/dispatch';
 import LiveLocationMap from '../LiveLocationMap';
@@ -10,6 +18,8 @@ import { getDrivingDistanceMiles, getDrivingRoute } from '../../lib/routing';
 import { useAddressBook } from '../../components/useAddressBook';
 import { AddressBookPicker, entryFromFields, fieldsFromEntry, type AddressSide } from './AddressBookPicker';
 import { PAGE } from '../../components/page-width';
+import { useFeatureFlags } from '../../components/useFeatureFlags';
+import { useFuelIndex } from '../../components/useFuelIndex';
 
 const INPUT = 'block w-full px-3 py-2 border border-gray-300 rounded-lg';
 
@@ -21,7 +31,8 @@ const empty = {
   destination_contact_phone: '', consignment_id: '', description: '', weight_kg: '', volume_m3: '',
   pallet_count: '', price: '', pickup_date: '', pickup_time: '', delivery_date: '', delivery_time: '',
   distance: '', special_instructions: '',
-  vehicle_van: false, vehicle_rigid: false, vehicle_artic: false,
+  // Exactly one, chosen by the shipper: what the minimum price is worked out for.
+  vehicle_size: '' as '' | LoadVehicleSize,
   refrigerated: false, box: false, flat_bed: false, low_loader: false, skeleton: false, tanker: false,
   invoiced: false, instant_payment: false,
   adr_required: false,
@@ -53,6 +64,7 @@ const REQUIRED_FIELDS: readonly { name: keyof Form; label: string }[] = [
   { name: 'pickup_time', label: 'Pickup time' },
   { name: 'delivery_date', label: 'Delivery date' },
   { name: 'delivery_time', label: 'Delivery time' },
+  { name: 'vehicle_size', label: 'Vehicle size' },
 ];
 
 // Put the shipper in front of the field itself, rather than leaving them to
@@ -97,6 +109,21 @@ export default function CreateLoad() {
   const [destinationPin, setDestinationPin] = useState<GeoPoint | null>(null);
   const [routeGeometry, setRouteGeometry] = useState<GeoPoint[] | null>(null);
   const [estimating, setEstimating] = useState(false);
+  // The distance is worked out from the postcodes and can't be typed over,
+  // because the minimum price depends on it. Only if the route can't be
+  // worked out may the shipper type it (the server checks again later).
+  const [distanceFailed, setDistanceFailed] = useState(false);
+
+  // The minimum price: the diesel for the loaded leg (fuel.ts). Shown only
+  // while the founder has it switched on and diesel prices are known.
+  const fuelMinimumOn = useFeatureFlags().flags.fuelMinimum;
+  const fuelIndex = useFuelIndex(fuelMinimumOn);
+  const miles = Number(f.distance);
+  const floor =
+    fuelIndex !== null && f.vehicle_size !== '' && miles > 0 && f.source_postcode.trim().length >= 5
+      ? loadPriceFloor(fuelIndex, { distanceMiles: miles, vehicleSize: f.vehicle_size, collectionPostcode: f.source_postcode })
+      : null;
+  const belowMinimum = floor !== null && f.price.trim() !== '' && Math.round(Number(f.price) * 100) < floor.minimumPence;
 
   // Live route preview + an auto-estimated mileage, once both postcodes look
   // complete — debounced so it doesn't hit postcodes.io/OSRM on every
@@ -107,6 +134,7 @@ export default function CreateLoad() {
   useEffect(() => {
     const originPc = f.source_postcode.trim();
     const destPc = f.destination_postcode.trim();
+    setDistanceFailed(false);
     if (originPc.length < 5 || destPc.length < 5) {
       setOriginPin(null);
       setDestinationPin(null);
@@ -127,6 +155,7 @@ export default function CreateLoad() {
           if (o === null || d === null) {
             setRouteGeometry(null);
             setEstimating(false);
+            setDistanceFailed(true);
             return;
           }
           Promise.all([getDrivingRoute(o, d), getDrivingDistanceMiles(o, d)]).then(([geometry, miles]) => {
@@ -134,6 +163,8 @@ export default function CreateLoad() {
             setRouteGeometry(geometry);
             if (miles !== null) {
               setF((prev) => ({ ...prev, distance: String(Math.round(miles)) }));
+            } else {
+              setDistanceFailed(true);
             }
             setEstimating(false);
           });
@@ -200,6 +231,9 @@ export default function CreateLoad() {
   function validate(): keyof Form | null {
     const e: { [key: string]: string } = {};
     for (const { name } of REQUIRED_FIELDS) if (!String(f[name]).trim()) e[name] = 'Required';
+    if (e.price === undefined && belowMinimum && floor !== null) {
+      e.price = `At least ${formatGbp(floor.minimumPence)} for this run`;
+    }
     setErrors(e);
     return REQUIRED_FIELDS.find(({ name }) => e[name])?.name ?? null;
   }
@@ -269,7 +303,7 @@ export default function CreateLoad() {
             distanceMiles: Number(f.distance) || 0,
             volumeM3: Number(f.volume_m3) || 0,
             specialInstructions: f.special_instructions,
-            vehicleSizes: [f.vehicle_van && 'van', f.vehicle_rigid && 'rigid', f.vehicle_artic && 'artic'].filter(Boolean) as string[],
+            vehicleSizes: f.vehicle_size !== '' ? [f.vehicle_size] : [],
             vehicleTypes: [
               f.refrigerated && 'refrigerated', f.box && 'box', f.flat_bed && 'flat_bed',
               f.low_loader && 'low_loader', f.skeleton && 'skeleton', f.tanker && 'tanker',
@@ -464,6 +498,21 @@ export default function CreateLoad() {
             Payment Amount
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{text('price', 'Payment (£)', true, 'number', '680')}</div>
+          {fuelMinimumOn && (
+            <div className="mt-3 text-sm" aria-live="polite">
+              {floor !== null ? (
+                <p className={belowMinimum ? 'text-red-700' : 'text-gray-700'}>
+                  <span className="font-medium">Minimum for this run: {formatGbp(floor.minimumPence)}</span>, the{' '}
+                  {describePriceFloor(floor)}.
+                </p>
+              ) : (
+                <p className="text-gray-500">
+                  The minimum price shows here once the postcodes and vehicle size are in: the diesel the run needs.
+                </p>
+              )}
+              <p className="mt-1 text-xs text-gray-500">{FUEL_FINDER_CREDIT}</p>
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-lg shadow-md p-6">
@@ -485,13 +534,26 @@ export default function CreateLoad() {
             </div>
           </div>
           <div className="mt-4">
-            {text('distance', 'Distance (miles)', false, 'number', '208')}
+            <label htmlFor="distance" className="block text-sm font-medium text-gray-700 mb-2">
+              Distance (miles)
+            </label>
+            <input
+              id="distance"
+              type="number"
+              value={f.distance}
+              onChange={set('distance')}
+              readOnly={!distanceFailed}
+              placeholder="208"
+              className={`${INPUT} ${distanceFailed ? '' : 'bg-gray-50 text-gray-700'}`}
+            />
             <p className="mt-1 text-xs text-gray-500">
               {estimating
-                ? 'Estimating driving distance…'
-                : f.distance
-                  ? 'Estimated automatically from a driving route — adjust if needed.'
-                  : 'Fills in automatically once both postcodes are entered.'}
+                ? 'Working out the driving distance…'
+                : distanceFailed
+                  ? 'The driving distance could not be worked out from these postcodes. Check them, or type the distance.'
+                  : f.distance
+                    ? 'Worked out from the driving route between the two postcodes.'
+                    : 'Fills in automatically once both postcodes are entered.'}
             </p>
           </div>
           <div className="mt-4">
@@ -513,12 +575,31 @@ export default function CreateLoad() {
           </h2>
           <div className="space-y-4">
             <div>
-              <h3 className="font-medium text-gray-900 mb-2">Vehicle Size</h3>
-              <div className="flex gap-4">
-                {check('vehicle_van', 'Van')}
-                {check('vehicle_rigid', 'Rigid')}
-                {check('vehicle_artic', 'Artic')}
+              <h3 id="vehicle-size-heading" className="font-medium text-gray-900 mb-2">
+                Vehicle Size *
+              </h3>
+              <div role="radiogroup" aria-labelledby="vehicle-size-heading" className="flex gap-4">
+                {(['van', 'rigid', 'artic'] as const).map((size, i) => (
+                  <label key={size} className="flex items-center">
+                    <input
+                      type="radio"
+                      name="vehicle_size"
+                      id={i === 0 ? 'vehicle_size' : `vehicle_size_${size}`}
+                      value={size}
+                      checked={f.vehicle_size === size}
+                      onChange={(e) => {
+                        if (!isLoadVehicleSize(e.target.value)) return;
+                        const value = e.target.value;
+                        setF((prev) => ({ ...prev, vehicle_size: value }));
+                        if (errors.vehicle_size) setErrors((prev) => ({ ...prev, vehicle_size: '' }));
+                      }}
+                      className="mr-2"
+                    />
+                    {size === 'van' ? 'Van' : size === 'rigid' ? 'Rigid' : 'Artic'}
+                  </label>
+                ))}
               </div>
+              {errors.vehicle_size && <p className="mt-1 text-sm text-red-600">{errors.vehicle_size}</p>}
             </div>
             <div>
               <h3 className="font-medium text-gray-900 mb-2">Vehicle Type</h3>

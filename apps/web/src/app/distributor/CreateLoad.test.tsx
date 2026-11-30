@@ -20,8 +20,15 @@ function LoadsScreenStub() {
 }
 
 const addressBookForTenant = vi.fn().mockResolvedValue([]);
+// The minimum load price: off unless a test switches it on.
+let fuelMinimum = false;
+let fuelIndex: unknown = null;
 vi.mock('../../lib/reader', () => ({
-  getReader: () => ({ addressBookForTenant: (...args: unknown[]) => addressBookForTenant(...args) }),
+  getReader: () => ({
+    addressBookForTenant: (...args: unknown[]) => addressBookForTenant(...args),
+    featureFlags: async () => ({ ratings: false, dualOperator: false, fuelMinimum }),
+    fuelIndex: async () => fuelIndex,
+  }),
 }));
 
 function renderCreateLoad(reuseFrom?: Record<string, string>) {
@@ -109,12 +116,14 @@ const REQUIRED: Record<string, string> = {
   pickup_time: '09:00',
   delivery_date: '2026-08-21',
   delivery_time: '16:00',
+  vehicle_size: 'artic',
 };
 
 function fillRequired(except: string[] = []): void {
   for (const [id, value] of Object.entries(REQUIRED)) {
     if (except.includes(id)) continue;
-    fireEvent.change(byId(id), { target: { value } });
+    if (id === 'vehicle_size') fireEvent.click(byId(`vehicle_size_${value}`));
+    else fireEvent.change(byId(id), { target: { value } });
   }
 }
 
@@ -314,5 +323,84 @@ describe('CreateLoad — address book picker', () => {
     expect(screen.getByRole('note')).toHaveTextContent(
       'No payments are made through this website or app. It is up to the shipper to pay the carrier using their own payment methods.'
     );
+  });
+});
+
+describe('CreateLoad — vehicle size and the minimum price', () => {
+  const INDEX = {
+    updatedAt: '2026-11-30T12:00:00.000Z',
+    ukMedianPence: 188.7,
+    forecourts: 8059,
+    areas: { M: { medianPence: 186.9, count: 113 } },
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    fuelMinimum = false;
+    fuelIndex = null;
+  });
+
+  it('insists on one vehicle size, and moves to it', async () => {
+    const user = userEvent.setup();
+    renderCreateLoad();
+    fillRequired(['vehicle_size']);
+    await user.click(screen.getByRole('button', { name: /create load/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Vehicle size');
+    expect(document.activeElement).toBe(byId('vehicle_size'));
+    // A single choice: picking rigid un-picks artic.
+    fireEvent.click(byId('vehicle_size_artic'));
+    fireEvent.click(byId('vehicle_size_rigid'));
+    expect(byId('vehicle_size_artic')).not.toBeChecked();
+  });
+
+  it('shows no minimum while it is switched off', async () => {
+    renderCreateLoad();
+    fillRequired();
+    fireEvent.change(byId('distance'), { target: { value: '208' } });
+    await waitFor(() => expect(byId('price')).toHaveValue(680));
+    expect(screen.queryByText(/Minimum for this run/)).not.toBeInTheDocument();
+  });
+
+  it('works out the minimum from the distance, the size and the collection area, and holds back a lower price', async () => {
+    fuelMinimum = true;
+    fuelIndex = INDEX;
+    const fetchMock = vi.fn().mockResolvedValue({ json: async () => ({ ok: true, result: { loadId: 'load-9' } }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderCreateLoad();
+    fillRequired();
+    fireEvent.change(byId('distance'), { target: { value: '208' } });
+    fireEvent.change(byId('price'), { target: { value: '200' } });
+
+    expect(await screen.findByText('Minimum for this run: £219.00')).toBeInTheDocument();
+    expect(screen.getByText(/diesel for 208 miles in an artic at 186\.9p a litre \(the median in M postcodes\)/)).toBeInTheDocument();
+    expect(screen.getByText('Fuel prices: UK Government Fuel Finder')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /create load/i }));
+    expect(screen.getByText('At least £219.00 for this run')).toBeInTheDocument();
+    expect(document.activeElement).toBe(byId('price'));
+    expect(fetchMock.mock.calls.some((c) => String(c[1]?.body ?? '').includes('postLoad'))).toBe(false);
+
+    // A van costs less to run.
+    fireEvent.click(byId('vehicle_size'));
+    expect(await screen.findByText('Minimum for this run: £57.00')).toBeInTheDocument();
+  });
+
+  it('sends the one vehicle size and the worked-out distance', async () => {
+    fuelMinimum = true;
+    fuelIndex = INDEX;
+    const fetchMock = vi.fn().mockResolvedValue({ json: async () => ({ ok: true, result: { loadId: 'load-9' } }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderCreateLoad();
+    fillRequired();
+    fireEvent.change(byId('distance'), { target: { value: '208' } });
+    fireEvent.change(byId('price'), { target: { value: '250' } });
+    await screen.findByText('Minimum for this run: £219.00');
+    await user.click(screen.getByRole('button', { name: /create load/i }));
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'All Loads' })).toBeInTheDocument());
+    const posted = fetchMock.mock.calls.map((c) => JSON.parse(String(c[1]?.body ?? '{}')) as { type?: string; payload?: Record<string, unknown> }).find((b) => b.type === 'postLoad');
+    expect(posted?.payload).toMatchObject({ priceGbpPence: 25_000, postingDetails: { vehicleSizes: ['artic'], distanceMiles: 208 } });
   });
 });

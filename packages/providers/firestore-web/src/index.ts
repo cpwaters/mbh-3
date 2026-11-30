@@ -39,6 +39,7 @@ import {
   resolveFeatureFlags,
   isShareCode,
   type FeatureFlags,
+  type FuelIndex,
 } from '@mbh/domain';
 import {
   jobEventsCollection,
@@ -57,6 +58,7 @@ import {
   tenantsCollection,
   userProfilesCollection,
   billingConfigDoc,
+  fuelIndexDoc,
   planPricesDoc,
   featureFlagsDoc,
   shareDoc,
@@ -359,6 +361,7 @@ export class FirestoreReader
         deliverBy: load.deliverBy,
         deliveryTime: load.postingDetails?.deliveryTime ?? '',
         status: load.status,
+        fuelHold: load.fuelHold ?? null,
       }))
       .sort((a, b) => (a.loadId < b.loadId ? 1 : -1));
   }
@@ -487,6 +490,11 @@ export class FirestoreReader
   async featureFlags(): Promise<FeatureFlags> {
     const snap = await getDoc(doc(this.db, featureFlagsDoc()));
     return resolveFeatureFlags(snap.exists() ? snap.data() : null);
+  }
+
+  async fuelIndex(): Promise<FuelIndex | null> {
+    const snap = await getDoc(doc(this.db, fuelIndexDoc()));
+    return snap.exists() ? (snap.data() as FuelIndex) : null;
   }
 
   async billingConfig(): Promise<BillingConfig> {
