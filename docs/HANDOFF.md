@@ -862,6 +862,41 @@ deploy, same stopgap path as the webhook secret). Without it,
 `planCatalog` is null and a price change fails, saying so. See
 docs/runbooks/billing.md §4a.
 
+## Diesel index and minimum load price (built; switched off)
+
+ADR-0006 explains the decisions.
+
+- **Diesel index:**
+  - `runFuelSync` (actions/fuel-sync.ts) runs at the end of every drain. It
+    keeps `platformConfig/fuelIndex` from Fuel Finder: a full refresh daily
+    (3 batches of 500 per run, about 12 runs) and changed prices every 15
+    minutes.
+  - It has a lease, and backs off 5 minutes after an error, or an hour if
+    the credentials are refused.
+  - Working copies are kept in `fuelSync/*` as one JSON string per
+    document; no rule allows reading them.
+  - Provider: `FuelPriceSource`, providers/fuel-finder (JSON-body
+    client-credentials token, kept until a minute before expiry),
+    `InMemoryFuelPriceSource`, and labs/fuel-finder.ts.
+  - Live on 2026-11-30: 8,163 forecourts in 17 batches, UK median 188.7p.
+- **Minimum** (`fuelMinimum` switch):
+  - `loadPriceFloor` in domain/fuel.ts uses the loaded leg, one vehicle size
+    (9, 25 or 35 L/100 km), and the median B7 diesel in the collection
+    postcode area (the UK median under 5 forecourts), rounded up to the
+    pound.
+  - `postLoad` needs one size and the form's distance, refuses a lower
+    price, and stores `fuelFloor`.
+  - The drain's `fuelHoldFor` re-checks on its own route. More than 10%
+    under means `fuelHold`: the listing is removed and the load can't be
+    accepted.
+- **Create Load:**
+  - Vehicle size is a compulsory single choice.
+  - Distance is read-only unless the route can't be found.
+  - The minimum shows live, and a lower price is refused.
+- **All Loads:** shows a held load with the minimum to repost at.
+- **Secrets:** `FUEL_FINDER_CLIENT_ID` and `FUEL_FINDER_CLIENT_SECRET`
+  (docs/runbooks/fuel-prices.md).
+
 ## Next step
 
 - Founder: run docs/runbooks/osrm.md to stand up OSRM, then set the

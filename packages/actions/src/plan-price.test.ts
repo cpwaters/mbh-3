@@ -28,6 +28,7 @@ function drainDeps(h: Harness, planCatalog: InMemoryPlanCatalog | null): DrainDe
     mailer: new InMemoryMailer(),
     objectStorage: new InMemoryObjectStorage(),
     planCatalog,
+    fuelPrices: null,
     now: () => '2026-11-27T12:00:00.000Z',
     newId: (prefix: string) => `${prefix}-drain-${++n}`,
   };

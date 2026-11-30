@@ -22,3 +22,4 @@ export * from './billing.js';
 export * from './tracking.js';
 export * from './features.js';
 export * from './share.js';
+export * from './fuel.js';

@@ -31,6 +31,7 @@
     "@mbh/actions": "workspace:*",
     "@mbh/provider-firebase-storage-admin": "workspace:*",
     "@mbh/provider-firestore": "workspace:*",
+    "@mbh/provider-fuel-finder": "workspace:*",
     "@mbh/provider-interfaces": "workspace:*",
     "@mbh/provider-nodemailer": "workspace:*",
     "@mbh/provider-osrm": "workspace:*",

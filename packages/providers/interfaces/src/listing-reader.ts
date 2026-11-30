@@ -1,4 +1,4 @@
-import type { Address, LoadStatus, Listing, ProfileContact } from '@mbh/domain';
+import type { Address, LoadFuelHold, LoadStatus, Listing, ProfileContact } from '@mbh/domain';
 
 // Carriers browse the public listing projection. A listing exists only while
 // its load is available (postLoad writes it, acceptLoad removes it), so
@@ -48,6 +48,9 @@ export interface ShipperLoad {
   // on an individual load (see distributor/LoadsList.tsx). Always false once
   // the job is genuinely closed, or for a load with no such job at all.
   needsClosureBackfill: boolean;
+  // Taken off the board by the server because its price is below the diesel
+  // for the run (see Load.fuelHold); null otherwise.
+  fuelHold: LoadFuelHold | null;
 }
 
 export interface ShipperLoadReader {

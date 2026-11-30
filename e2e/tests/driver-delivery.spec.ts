@@ -133,6 +133,8 @@ test('a shipper posts a load through the distributor UI', async ({ page }) => {
   await page.locator('#pickup_time').fill('09:00');
   await page.locator('#delivery_date').fill('2026-08-03');
   await page.locator('#delivery_time').fill('17:00');
+  // One vehicle size is compulsory: it sets the minimum price.
+  await page.getByRole('radio', { name: 'Artic' }).check();
 
   await page.getByRole('button', { name: 'Create Load' }).click();
 

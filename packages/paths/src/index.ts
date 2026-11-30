@@ -182,6 +182,21 @@ export function planPricesDoc(): string {
   return `${PLATFORM_CONFIG_COLLECTION}/planPrices`;
 }
 
+// The median diesel prices the minimum load price is worked out from
+// (FuelIndex). Written only by the drain; readable by any signed-in user.
+export function fuelIndexDoc(): string {
+  return `${PLATFORM_CONFIG_COLLECTION}/fuelIndex`;
+}
+
+// The drain's working copies of Fuel Finder data: each forecourt's postcode
+// area and diesel price, and where the sync has got to. Server-only (no rule
+// allows a client to read them): Fuel Finder's raw prices may not be
+// redistributed.
+export const FUEL_SYNC_COLLECTION = 'fuelSync';
+export function fuelSyncDoc(name: 'state' | 'areas' | 'prices' | 'areasNext' | 'pricesNext'): string {
+  return `${FUEL_SYNC_COLLECTION}/${name}`;
+}
+
 // The founder's feature switches (Admin → Features). Every profile page reads
 // it to decide what to show.
 export function featureFlagsDoc(): string {
