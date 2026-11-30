@@ -232,7 +232,7 @@ export default function CreateLoad() {
     const e: { [key: string]: string } = {};
     for (const { name } of REQUIRED_FIELDS) if (!String(f[name]).trim()) e[name] = 'Required';
     if (e.price === undefined && belowMinimum && floor !== null) {
-      e.price = `At least ${formatGbp(floor.minimumPence)} for this run`;
+      e.price = `At least ${formatGbp(floor.minimumPence)} for this load`;
     }
     setErrors(e);
     return REQUIRED_FIELDS.find(({ name }) => e[name])?.name ?? null;
@@ -502,7 +502,7 @@ export default function CreateLoad() {
             <div className="mt-3 text-sm" aria-live="polite">
               {floor !== null ? (
                 <p className={belowMinimum ? 'text-red-700' : 'text-gray-700'}>
-                  <span className="font-medium">Minimum for this run: {formatGbp(floor.minimumPence)}</span>, the{' '}
+                  <span className="font-medium">Estimated minimum for this load: {formatGbp(floor.minimumPence)}</span>, the{' '}
                   {describePriceFloor(floor)}.
                 </p>
               ) : (

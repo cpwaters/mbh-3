@@ -358,7 +358,7 @@ describe('CreateLoad — vehicle size and the minimum price', () => {
     fillRequired();
     fireEvent.change(byId('distance'), { target: { value: '208' } });
     await waitFor(() => expect(byId('price')).toHaveValue(680));
-    expect(screen.queryByText(/Minimum for this run/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Estimated minimum for this load/)).not.toBeInTheDocument();
   });
 
   it('works out the minimum from the distance, the size and the collection area, and holds back a lower price', async () => {
@@ -372,18 +372,18 @@ describe('CreateLoad — vehicle size and the minimum price', () => {
     fireEvent.change(byId('distance'), { target: { value: '208' } });
     fireEvent.change(byId('price'), { target: { value: '200' } });
 
-    expect(await screen.findByText('Minimum for this run: £219.00')).toBeInTheDocument();
+    expect(await screen.findByText('Estimated minimum for this load: £219.00')).toBeInTheDocument();
     expect(screen.getByText(/diesel for 208 miles in an artic at 186\.9p a litre \(the median in M postcodes\)/)).toBeInTheDocument();
     expect(screen.getByText('Fuel prices: UK Government Fuel Finder')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /create load/i }));
-    expect(screen.getByText('At least £219.00 for this run')).toBeInTheDocument();
+    expect(screen.getByText('At least £219.00 for this load')).toBeInTheDocument();
     expect(document.activeElement).toBe(byId('price'));
     expect(fetchMock.mock.calls.some((c) => String(c[1]?.body ?? '').includes('postLoad'))).toBe(false);
 
     // A van costs less to run.
     fireEvent.click(byId('vehicle_size'));
-    expect(await screen.findByText('Minimum for this run: £57.00')).toBeInTheDocument();
+    expect(await screen.findByText('Estimated minimum for this load: £57.00')).toBeInTheDocument();
   });
 
   it('sends the one vehicle size and the worked-out distance', async () => {
@@ -396,7 +396,7 @@ describe('CreateLoad — vehicle size and the minimum price', () => {
     fillRequired();
     fireEvent.change(byId('distance'), { target: { value: '208' } });
     fireEvent.change(byId('price'), { target: { value: '250' } });
-    await screen.findByText('Minimum for this run: £219.00');
+    await screen.findByText('Estimated minimum for this load: £219.00');
     await user.click(screen.getByRole('button', { name: /create load/i }));
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'All Loads' })).toBeInTheDocument());
