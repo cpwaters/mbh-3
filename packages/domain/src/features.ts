@@ -9,11 +9,14 @@ export interface FeatureFlags {
   // its own "Dual Operator" banner and one plan, Dual Operator Unlimited. Off: it is shown as a
   // carrier and offered the shipper and Driver plans, as before.
   dualOperator: boolean;
+  // Carriers' vehicles checked against DVLA's register (tax, MOT, SORN,
+  // scrapped). Needs the DVLA_VES_API_KEY secret on the server.
+  vehicleChecks: boolean;
 }
 
 export type FeatureKey = keyof FeatureFlags;
 
-export const DEFAULT_FEATURE_FLAGS: FeatureFlags = { ratings: false, dualOperator: false };
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = { ratings: false, dualOperator: false, vehicleChecks: false };
 
 export interface FeatureInfo {
   key: FeatureKey;
@@ -34,6 +37,12 @@ export const FEATURES: readonly FeatureInfo[] = [
     label: 'Dual Operator accounts',
     description:
       'A Dual Operator is a company signed up as both shipper and carrier. On: it gets its own Dual Operator banner and one plan only, Dual Operator Unlimited (unlimited posting and pick-ups). Off: it is shown as a carrier and offered the shipper and Driver plans.',
+  },
+  {
+    key: 'vehicleChecks',
+    label: 'DVLA vehicle checks',
+    description:
+      'Every vehicle added is checked with DVLA: taxed, MOT, SORN, scrapped or exported. Problems show as warnings; nobody is blocked. Needs the DVLA key on the server (docs/runbooks/integrations.md). After switching on, use Tools → Check all vehicles for the fleets already added.',
   },
 ];
 

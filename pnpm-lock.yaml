@@ -11,6 +11,9 @@ importers:
       '@mbh/actions':
         specifier: workspace:*
         version: link:packages/actions
+      '@mbh/provider-dvla-ves':
+        specifier: workspace:*
+        version: link:packages/providers/dvla-ves
       '@mbh/provider-firebase-storage-admin':
         specifier: workspace:*
         version: link:packages/providers/firebase-storage-admin
@@ -281,6 +284,22 @@ importers:
         version: 2.1.9(@types/node@22.20.1)(jsdom@25.0.1)(lightningcss@1.32.0)
 
   packages/paths: {}
+
+  packages/providers/dvla-ves:
+    dependencies:
+      '@mbh/domain':
+        specifier: workspace:*
+        version: link:../../domain
+      '@mbh/provider-interfaces':
+        specifier: workspace:*
+        version: link:../interfaces
+      '@mbh/wire':
+        specifier: workspace:*
+        version: link:../../wire
+    devDependencies:
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.1)(jsdom@25.0.1)(lightningcss@1.32.0)
 
   packages/providers/firebase-auth-web:
     dependencies:

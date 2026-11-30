@@ -1,3 +1,4 @@
+import type { DvlaVehicleCheck } from './vehicle-check.js';
 // Domain entities. Zero dependencies — no vendor SDKs, no framework code,
 // no browser APIs. Timestamps are ISO-8601 UTC strings; money is integer
 // GBP pence. Every tenant-scoped document carries a denormalized tenantId.
@@ -231,6 +232,12 @@ export interface Vehicle {
   status: VehicleStatus;
   createdAt: string;
   createdBy: string; // the actorId that added it
+  // The latest check against DVLA's register, written only by the drain
+  // (checkVehicle). Absent until the first check comes back.
+  dvla?: DvlaVehicleCheck;
+  // When a check was last asked for, so a second request within the hour
+  // (or while one is waiting) is not sent to DVLA again.
+  dvlaQueuedAt?: string;
 }
 
 // A shipper's saved collection/delivery point, offered in the create-load

@@ -31,6 +31,7 @@ import {
   setMemberStatusHandler,
   suspendCompanyHandler,
 } from './actions/founder-controls.js';
+import { checkAllVehiclesHandler, recheckVehicleHandler } from './actions/vehicle-checks.js';
 import {
   recordBillingEventHandler,
   setBillingConfigHandler,
@@ -73,6 +74,8 @@ const HANDLERS: readonly AnyHandler[] = [
   setBillingConfigHandler,
   setPlanPriceHandler,
   setCompanyPlanHandler,
+  recheckVehicleHandler,
+  checkAllVehiclesHandler,
   setCompanyTrackingHandler,
   setMemberTrackingHandler,
   placeListingsHandler,
@@ -126,6 +129,8 @@ export const IDEMPOTENT_ACTION_TYPES: readonly string[] = [
   'recordBillingEvent',
   'setBillingConfig',
   'setPlanPrice',
+  'recheckVehicle',
+  'checkAllVehicles',
   'setCompanyPlan',
   'setCompanyTracking',
   'setMemberTracking',

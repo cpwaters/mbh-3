@@ -4,6 +4,7 @@ import {
   normalizeRegistration,
   normalizeTrailerNumber,
   validateVehicleInput,
+  vehicleNeedsDvlaCheck,
   type Role,
   type Vehicle,
   type VehicleStatus,
@@ -14,6 +15,7 @@ import type { ActionHandler } from '../context.js';
 import { requireMember } from '../require-member.js';
 import { requireAnyTenantCapability } from '../require-capability.js';
 import { zodParse } from '../parse.js';
+import { queueVehicleCheckWrites, vehicleChecksOn } from './vehicle-checks.js';
 
 // Fleet management. Any active member of the owning tenant may manage its
 // vehicles — owner-drivers add their own truck.
@@ -93,6 +95,9 @@ export const addVehicleHandler: ActionHandler<AddVehiclePayload, AddVehicleResul
       }
     }
 
+    // Read before any write: whether the new vehicle goes to DVLA.
+    const checksOn = await vehicleChecksOn(tx);
+
     const vehicleId = ctx.newId('veh');
     const vehicle: Vehicle = {
       vehicleId,
@@ -109,7 +114,11 @@ export const addVehicleHandler: ActionHandler<AddVehiclePayload, AddVehicleResul
       createdAt: ctx.now,
       createdBy: ctx.actorId,
     };
+    const sendToDvla = checksOn && vehicleNeedsDvlaCheck(vehicle);
+    if (sendToDvla) vehicle.dvlaQueuedAt = ctx.now;
     tx.write({ kind: 'create', path: vehicleDoc(payload.carrierTenantId, vehicleId), data: { ...vehicle } });
+    // Checked with DVLA by the drain, a minute or so later.
+    if (sendToDvla) for (const op of queueVehicleCheckWrites(ctx, vehicle, false)) tx.write(op);
 
     return {
       result: { vehicleId },
