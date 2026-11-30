@@ -6,6 +6,11 @@
   "scripts": {
     "postcodes-io": "tsx postcodes-io.ts",
     "osrm": "tsx osrm.ts",
+    "dvla-ves": "tsx dvla-ves.ts"
+  },
+  "dependencies": {
+    "@mbh/domain": "workspace:*",
+    "@mbh/provider-dvla-ves": "workspace:*",
     "fuel-finder": "tsx fuel-finder.ts"
   },
   "dependencies": {

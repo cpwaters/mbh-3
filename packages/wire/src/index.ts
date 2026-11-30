@@ -4,4 +4,5 @@
 export * from './postcodes-io.js';
 export * from './osrm.js';
 export * from './stripe.js';
+export * from './dvla-ves.js';
 export * from './fuel-finder.js';

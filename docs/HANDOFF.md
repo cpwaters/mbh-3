@@ -862,6 +862,33 @@ deploy, same stopgap path as the webhook secret). Without it,
 `planCatalog` is null and a price change fails, saying so. See
 docs/runbooks/billing.md §4a.
 
+## DVLA vehicle checks, phase 1a (built; switched off)
+
+ADR-0005 has the plan for all the government data checks. Built so far:
+
+- `vehicle-check.ts` in the domain holds `DvlaVehicle`, `DvlaVehicleCheck`
+  and `vehicleCheckIssues`. The warnings are worked out when shown, from
+  what DVLA said, against now. `vehiclePassesDvlaCheck` gives the tick.
+  Trailers are never checked (`vehicleNeedsDvlaCheck`).
+- `VehicleRegistry` interface, `DvlaVesRegistry` in providers/dvla-ves,
+  `parseVesLookup` in wire, and `InMemoryVehicleRegistry` in mocks. The
+  parser accepts both DVLA field names where its spec and test data
+  disagree.
+- When the `vehicleChecks` switch is on, `addVehicle` queues a
+  `checkVehicle` outbox task. The vehicle gets `dvlaQueuedAt` in the same
+  write. `recheckVehicle` (fleet members, once an hour) and
+  `checkAllVehicles` (founder, 100 per press) queue more.
+- The drain's `processCheckVehicle` calls DVLA and writes `vehicle.dvla`,
+  plus a system audit entry without the plate, in one transaction. Retired
+  vehicles and trailers are skipped. No key means the check fails, saying so.
+- `DvlaStatus` shows on vehicle cards in Fleet and Profile, with a Check
+  again button. Admin → Tools has "Check all vehicles".
+- Secret `DVLA_VES_API_KEY`. The optional variable `DVLA_VES_BASE_URL`
+  points at DVLA's test service. See docs/runbooks/integrations.md.
+
+Not yet built: scheduled re-checks (1b, which needs a range query or a
+day-keyed schedule, see ADR-0005) and the shipper-facing badge (1c, since
+jobs do not record a vehicle, so it will be a carrier-level fleet summary).
 ## Diesel index and minimum load price (built; switched off)
 
 ADR-0006 explains the decisions.

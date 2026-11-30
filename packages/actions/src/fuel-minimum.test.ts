@@ -130,6 +130,7 @@ function drainDeps(h: Harness, routeMeters: number): DrainDeps {
     objectStorage: new InMemoryObjectStorage(),
     planCatalog: null,
     fuelPrices: null,
+    vehicleRegistry: null,
     now: () => '2026-11-30T12:05:00.000Z',
     newId: (p) => `${p}-drain-${++n}`,
   };

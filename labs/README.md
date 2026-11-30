@@ -16,3 +16,11 @@ provides it out-of-band and the script reads it from `process.env`.
 
 These are typechecked by `tsc -b` (so schema/type drift is caught at compile)
 but carry no unit tests and make no network calls during `pnpm test`.
+
+## dvla-ves
+
+    DVLA_VES_API_KEY=… pnpm --filter @mbh/labs dvla-ves
+
+Asks DVLA's test service about its published test plates and drift-checks
+`parseVesLookup`. Add `DVLA_VES_LIVE=1 DVLA_VES_PLATES=AB12CDE,…` to try the
+live service with your own plates. Live plates are never printed.

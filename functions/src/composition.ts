@@ -8,6 +8,7 @@ import { OsrmRouteProvider } from '@mbh/provider-osrm';
 import { NodemailerMailer } from '@mbh/provider-nodemailer';
 import { FirebaseStorageReader } from '@mbh/provider-firebase-storage-admin';
 import { StripeBillingWebhook, StripePlanCatalog, stripeFetch } from '@mbh/provider-stripe';
+import { DvlaVesRegistry } from '@mbh/provider-dvla-ves';
 import { FuelFinderSource } from '@mbh/provider-fuel-finder';
 import { buildRegistry, type DrainDeps, type HttpDispatchDeps } from '@mbh/actions';
 import type { AuthProvider, VerifiedActor } from '@mbh/provider-interfaces';
@@ -94,6 +95,13 @@ const smtpPasswordEnv = process.env.SMTP_PASSWORD ?? '';
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY ?? '';
 const siteUrl = (process.env.SITE_URL ?? 'https://mybackhaul-app.web.app').replace(/\/$/, '');
 
+// DVLA's Vehicle Enquiry Service key, for checking carriers' vehicles (the
+// drain's checkVehicle). Same stopgap path as the Stripe keys: a GitHub
+// Actions repository SECRET written to functions/.env at deploy. Absent means
+// a check fails with that reason. DVLA_VES_BASE_URL (a repo VARIABLE, not
+// secret) points at DVLA's test service instead of the live one.
+const dvlaVesApiKey = process.env.DVLA_VES_API_KEY ?? '';
+const dvlaVesBaseUrl = process.env.DVLA_VES_BASE_URL ?? '';
 // Fuel Finder (UK Government) client id and secret, for the diesel price
 // index behind the minimum load price. Same stopgap path as the Stripe keys:
 // GitHub Actions repository SECRETS written to functions/.env at deploy.
@@ -118,6 +126,10 @@ export function getDrainDeps(): DrainDeps {
     }),
     objectStorage: new FirebaseStorageReader(),
     planCatalog: stripeSecretKey !== '' ? new StripePlanCatalog(stripeFetch(stripeSecretKey), siteUrl) : null,
+    vehicleRegistry:
+      dvlaVesApiKey !== ''
+        ? new DvlaVesRegistry({ apiKey: dvlaVesApiKey, ...(dvlaVesBaseUrl !== '' ? { baseUrl: dvlaVesBaseUrl } : {}) })
+        : null,
     // One instance per warm function, so its access token is reused across runs.
     fuelPrices:
       fuelFinderClientId !== '' && fuelFinderClientSecret !== ''

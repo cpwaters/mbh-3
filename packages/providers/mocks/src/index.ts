@@ -13,4 +13,5 @@ export * from './in-memory-object-storage.js';
 export * from './in-memory-blob-store.js';
 export * from './mock-billing-webhook.js';
 export * from './in-memory-plan-catalog.js';
+export * from './in-memory-vehicle-registry.js';
 export * from './in-memory-fuel-price-source.js';

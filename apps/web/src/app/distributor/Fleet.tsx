@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Truck, Plus, Calendar, Container, Upload } from 'lucide-react';
 import {
@@ -13,6 +13,8 @@ import { useApp } from '../context';
 import { useVehicles } from '../../components/useVehicles';
 import { dispatchAction } from '../../lib/dispatch';
 import { PAGE } from '../../components/page-width';
+import { DvlaStatus } from '../../components/DvlaStatus';
+import { useFeatureFlags } from '../../components/useFeatureFlags';
 
 // A shipper's own fleet. Plenty of shippers run their own vehicles and
 // trailers alongside the loads they put out to carriers, so a fleet belongs to
@@ -24,6 +26,7 @@ export default function Fleet() {
   const location = useLocation();
   const tenantId = app.selected?.tenantId ?? null;
   const { loading, vehicles, reload } = useVehicles(tenantId);
+  const vehicleChecks = useFeatureFlags().flags.vehicleChecks;
 
   // Carried here by the importer. Read once and dropped from history, so
   // going back later does not re-announce an import from an hour ago.
@@ -84,7 +87,11 @@ export default function Fleet() {
       {vehicles.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {vehicles.map((vehicle) => (
-            <FleetCard key={vehicle.vehicleId} vehicle={vehicle} onRetire={() => void retire(vehicle.vehicleId)} />
+            <FleetCard key={vehicle.vehicleId} vehicle={vehicle} onRetire={() => void retire(vehicle.vehicleId)}>
+              {vehicleChecks && tenantId !== null && (
+                <DvlaStatus vehicle={vehicle} tenantId={tenantId} onChanged={reload} />
+              )}
+            </FleetCard>
           ))}
         </div>
       ) : (
@@ -98,7 +105,15 @@ export default function Fleet() {
   );
 }
 
-function FleetCard({ vehicle, onRetire }: { vehicle: Vehicle; onRetire: () => void }) {
+function FleetCard({
+  vehicle,
+  onRetire,
+  children,
+}: {
+  vehicle: Vehicle;
+  onRetire: () => void;
+  children?: ReactNode;
+}) {
   const typeLabel = VEHICLE_TYPE_LABELS[vehicle.vehicleType as VehicleType];
   const configLabel =
     vehicle.vehicleConfiguration !== ''
@@ -162,6 +177,7 @@ function FleetCard({ vehicle, onRetire }: { vehicle: Vehicle; onRetire: () => vo
           </div>
         )}
       </div>
+      {children}
 
       <button
         onClick={onRetire}

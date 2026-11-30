@@ -30,6 +30,7 @@
   "devDependencies": {
     "@mbh/actions": "workspace:*",
     "@mbh/provider-firebase-storage-admin": "workspace:*",
+    "@mbh/provider-dvla-ves": "workspace:*",
     "@mbh/provider-firestore": "workspace:*",
     "@mbh/provider-fuel-finder": "workspace:*",
     "@mbh/provider-interfaces": "workspace:*",

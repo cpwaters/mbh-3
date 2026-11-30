@@ -17,6 +17,10 @@ import {
   type OutboxTask,
   type OutboxTaskType,
   type PlanPrices,
+  type DvlaVehicleCheck,
+  type Vehicle,
+  compactRegistration,
+  vehicleNeedsDvlaCheck,
   type FuelIndex,
   type Load,
   isLoadVehicleSize,
@@ -42,6 +46,7 @@ import {
   membersCollection,
   outboxCollection,
   planPricesDoc,
+  vehicleDoc,
   tenantDoc,
   userProfileDoc,
 } from '@mbh/paths';
@@ -54,6 +59,7 @@ import type {
   FuelPriceSource,
   PlanCatalog,
   RouteProvider,
+  VehicleRegistry,
 } from '@mbh/provider-interfaces';
 import { samplePhotoPng, sampleSignaturePng } from './sample-pod-images.js';
 import { runFuelSync, type FuelSyncOutcome } from './fuel-sync.js';
@@ -72,6 +78,9 @@ export interface DrainDeps {
   // Stripe, for plan price changes. null until the server has a Stripe key:
   // a price change then fails with that reason instead of waiting forever.
   planCatalog: PlanCatalog | null;
+  // DVLA's vehicle register. null until the server has the DVLA key: a check
+  // then fails with that reason.
+  vehicleRegistry: VehicleRegistry | null;
   // Fuel Finder, for the diesel price index behind the minimum load price.
   // null until the server has the Fuel Finder credentials: no index is kept.
   fuelPrices: FuelPriceSource | null;
@@ -85,6 +94,7 @@ export interface DrainSummary {
   invoiced: number; // invoice email sent
   closed: number; // job closed + its load freed for reuse
   priced: number; // plan price changed at Stripe
+  checked: number; // vehicle checked with DVLA
   retried: number; // recoverable failure, left pending for the next run
   failed: number; // permanently gave up
   skipped: number; // lost the claim race / nothing to do
@@ -103,6 +113,7 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     invoiced: 0,
     closed: 0,
     priced: 0,
+    checked: 0,
     retried: 0,
     failed: 0,
     skipped: 0,
@@ -156,13 +167,14 @@ async function reclaimStale(deps: DrainDeps): Promise<number> {
   return reclaimed;
 }
 
-type ProcessOutcome = 'enriched' | 'invoiced' | 'closed' | 'priced' | 'retried' | 'failed' | 'skipped';
+type ProcessOutcome = 'enriched' | 'invoiced' | 'closed' | 'priced' | 'checked' | 'retried' | 'failed' | 'skipped';
 
 function processTask(deps: DrainDeps, taskPath: string, type: OutboxTaskType): Promise<ProcessOutcome> {
   if (type === 'sendInvoiceEmail') return processSendInvoiceEmail(deps, taskPath);
   if (type === 'sendTestInvoiceEmail') return processSendTestInvoiceEmail(deps, taskPath);
   if (type === 'closeJob') return processCloseJob(deps, taskPath);
   if (type === 'syncPlanPrice') return processSyncPlanPrice(deps, taskPath);
+  if (type === 'checkVehicle') return processCheckVehicle(deps, taskPath);
   return processEnrichLoadRoute(deps, taskPath);
 }
 
@@ -887,6 +899,88 @@ async function recordPlanPriceSynced(
   });
 }
 
+// A vehicle checked against DVLA's register (queued by addVehicle,
+// recheckVehicle or checkAllVehicles). The answer is stored on the vehicle;
+// the warnings are worked out from it when shown (vehicleCheckIssues).
+async function processCheckVehicle(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
+  const claim = await deps.store.runTransaction(async (tx) => {
+    const task = (await tx.get(taskPath)) as (OutboxTask & Record<string, unknown>) | null;
+    if (task === null || task.status !== 'pending') return null; // lost the race
+    const vehicle =
+      task.vehicleId !== undefined ? ((await tx.get(vehicleDoc(task.tenantId, task.vehicleId))) as Vehicle | null) : null;
+    tx.write({
+      kind: 'update',
+      path: taskPath,
+      data: { status: 'claimed', claimedAt: deps.now(), attempts: task.attempts + 1 },
+    });
+    return { task, vehicle };
+  });
+
+  if (claim === null) return 'skipped';
+  const attempts = claim.task.attempts + 1;
+  const { vehicle } = claim;
+
+  // Retired or gone since it was queued, or never checkable: nothing to ask.
+  if (vehicle === null || !vehicleNeedsDvlaCheck(vehicle)) {
+    await deps.store.runTransaction(async (tx) => {
+      const task = await tx.get(taskPath);
+      if (task === null || task.status !== 'claimed') return;
+      tx.write({ kind: 'update', path: taskPath, data: { status: 'done', lastError: 'vehicle no longer needs a check' } });
+    });
+    return 'skipped';
+  }
+  if (deps.vehicleRegistry === null) {
+    await settle(
+      deps,
+      taskPath,
+      'failed',
+      'The server has no DVLA key yet (DVLA_VES_API_KEY), so vehicles cannot be checked. See docs/runbooks/integrations.md.'
+    );
+    return 'failed';
+  }
+
+  try {
+    const found = await deps.vehicleRegistry.lookup(vehicle.registration);
+    const check: DvlaVehicleCheck = {
+      checkedAt: deps.now(),
+      registration: compactRegistration(vehicle.registration),
+      found: found !== null,
+      ...(found !== null ? { vehicle: found } : {}),
+    };
+    await recordVehicleChecked(deps, taskPath, vehicle, check);
+    return 'checked';
+  } catch (error) {
+    const recoverable = (error as { recoverable?: boolean }).recoverable !== false;
+    const message = error instanceof Error ? error.message : String(error);
+    if (recoverable && attempts < MAX_OUTBOX_ATTEMPTS) {
+      await settle(deps, taskPath, 'pending', message); // retried next run
+      return 'retried';
+    }
+    await settle(deps, taskPath, 'failed', message);
+    return 'failed';
+  }
+}
+
+async function recordVehicleChecked(
+  deps: DrainDeps,
+  taskPath: string,
+  vehicle: Vehicle,
+  check: DvlaVehicleCheck
+): Promise<void> {
+  await deps.store.runTransaction(async (tx) => {
+    const task = await tx.get(taskPath);
+    if (task === null || task.status !== 'claimed') return; // already settled elsewhere
+    const path = vehicleDoc(vehicle.tenantId, vehicle.vehicleId);
+    const current = await tx.get(path);
+    if (current !== null) tx.write({ kind: 'update', path, data: { dvla: { ...check } } });
+    tx.write({ kind: 'update', path: taskPath, data: { status: 'done' } });
+    // The plate is not repeated in the audit: the vehicle id leads to it.
+    tx.write(
+      systemAuditOp(deps, 'checkVehicle', { tenantId: vehicle.tenantId, vehicleId: vehicle.vehicleId, found: check.found })
+    );
+  });
+}
+
 async function settle(
   deps: DrainDeps,
   taskPath: string,
@@ -910,6 +1004,8 @@ async function settle(
           ? { jobId: task.jobId, lastError }
           : type === 'syncPlanPrice'
             ? { tier: task.tier, pence: task.pence, lastError }
+            : type === 'checkVehicle'
+              ? { tenantId: task.tenantId, vehicleId: task.vehicleId, lastError }
             : type === 'sendTestInvoiceEmail'
               ? { recipientEmail: task.recipientEmail, lastError }
               : { loadId: task.loadId, lastError };
