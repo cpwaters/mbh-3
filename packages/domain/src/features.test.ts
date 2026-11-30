@@ -3,7 +3,7 @@ import { DEFAULT_FEATURE_FLAGS, FEATURES, resolveFeatureFlags } from './features
 
 describe('feature flags', () => {
   it('reads every feature as off until it is switched on', () => {
-    expect(DEFAULT_FEATURE_FLAGS).toEqual({ ratings: false, dualOperator: false, vehicleChecks: false });
+    expect(DEFAULT_FEATURE_FLAGS).toEqual({ ratings: false, dualOperator: false, vehicleChecks: false, fuelMinimum: false });
     expect(resolveFeatureFlags(null)).toEqual(DEFAULT_FEATURE_FLAGS);
     expect(resolveFeatureFlags({})).toEqual(DEFAULT_FEATURE_FLAGS);
   });
@@ -13,6 +13,7 @@ describe('feature flags', () => {
       ratings: true,
       dualOperator: false,
       vehicleChecks: false,
+      fuelMinimum: false,
     });
     expect(resolveFeatureFlags({ ratings: 'yes' })).toEqual(DEFAULT_FEATURE_FLAGS);
   });

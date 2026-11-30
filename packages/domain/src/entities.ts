@@ -4,6 +4,7 @@ import type { DvlaVehicleCheck } from './vehicle-check.js';
 // GBP pence. Every tenant-scoped document carries a denormalized tenantId.
 
 import type { LoadRoute } from './geo.js';
+import type { LoadFuelFloor, LoadFuelHold } from './fuel.js';
 import type { TenantBilling } from './billing.js';
 import type { AdrCertificate } from './user-profile.js';
 
@@ -108,6 +109,12 @@ export interface Load {
   createdAt: string;
   // Distributor create-load metadata (optional).
   postingDetails?: LoadPostingDetails;
+  // The minimum price it was posted against, while the minimum is switched on
+  // (fuel.ts). Absent on loads posted before.
+  fuelFloor?: LoadFuelFloor;
+  // Set by the drain when the server's own route shows the price is clearly
+  // below the diesel cost: the load is off the board until reposted.
+  fuelHold?: LoadFuelHold;
   // System-written enrichment (geocode + driving route), absent until the
   // drain has processed this load. Never user-supplied.
   route?: LoadRoute;

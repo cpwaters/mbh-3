@@ -20,6 +20,9 @@ importers:
       '@mbh/provider-firestore':
         specifier: workspace:*
         version: link:packages/providers/firestore
+      '@mbh/provider-fuel-finder':
+        specifier: workspace:*
+        version: link:packages/providers/fuel-finder
       '@mbh/provider-interfaces':
         specifier: workspace:*
         version: link:packages/providers/interfaces
@@ -217,9 +220,9 @@ importers:
       '@mbh/domain':
         specifier: workspace:*
         version: link:../packages/domain
-      '@mbh/provider-dvla-ves':
+      '@mbh/provider-fuel-finder':
         specifier: workspace:*
-        version: link:../packages/providers/dvla-ves
+        version: link:../packages/providers/fuel-finder
       '@mbh/provider-osrm':
         specifier: workspace:*
         version: link:../packages/providers/osrm
@@ -362,6 +365,22 @@ importers:
       firebase:
         specifier: ^11.3.0
         version: 11.10.0
+
+  packages/providers/fuel-finder:
+    dependencies:
+      '@mbh/domain':
+        specifier: workspace:*
+        version: link:../../domain
+      '@mbh/provider-interfaces':
+        specifier: workspace:*
+        version: link:../interfaces
+      '@mbh/wire':
+        specifier: workspace:*
+        version: link:../../wire
+    devDependencies:
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.1)(jsdom@25.0.1)(lightningcss@1.32.0)
 
   packages/providers/http:
     dependencies:

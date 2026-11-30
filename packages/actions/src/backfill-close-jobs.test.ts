@@ -57,6 +57,7 @@ function drainDeps(h: Harness): DrainDeps {
     objectStorage: new InMemoryObjectStorage(),
     planCatalog: null,
     vehicleRegistry: null,
+    fuelPrices: null,
     now: () => '2026-08-01T10:00:00.000Z',
     newId: (prefix: string) => `${prefix}-backfill-${++n}`,
   };

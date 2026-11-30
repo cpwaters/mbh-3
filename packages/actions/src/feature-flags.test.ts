@@ -14,6 +14,7 @@ describe('setFeatureFlag', () => {
       ratings: true,
       dualOperator: false,
       vehicleChecks: false,
+      fuelMinimum: false,
       updatedAt: FIXED_NOW,
     });
 

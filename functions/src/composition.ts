@@ -9,6 +9,7 @@ import { NodemailerMailer } from '@mbh/provider-nodemailer';
 import { FirebaseStorageReader } from '@mbh/provider-firebase-storage-admin';
 import { StripeBillingWebhook, StripePlanCatalog, stripeFetch } from '@mbh/provider-stripe';
 import { DvlaVesRegistry } from '@mbh/provider-dvla-ves';
+import { FuelFinderSource } from '@mbh/provider-fuel-finder';
 import { buildRegistry, type DrainDeps, type HttpDispatchDeps } from '@mbh/actions';
 import type { AuthProvider, VerifiedActor } from '@mbh/provider-interfaces';
 
@@ -101,6 +102,12 @@ const siteUrl = (process.env.SITE_URL ?? 'https://mybackhaul-app.web.app').repla
 // secret) points at DVLA's test service instead of the live one.
 const dvlaVesApiKey = process.env.DVLA_VES_API_KEY ?? '';
 const dvlaVesBaseUrl = process.env.DVLA_VES_BASE_URL ?? '';
+// Fuel Finder (UK Government) client id and secret, for the diesel price
+// index behind the minimum load price. Same stopgap path as the Stripe keys:
+// GitHub Actions repository SECRETS written to functions/.env at deploy.
+// Absent means no index is kept, and no minimum price can be worked out.
+const fuelFinderClientId = process.env.FUEL_FINDER_CLIENT_ID ?? '';
+const fuelFinderClientSecret = process.env.FUEL_FINDER_CLIENT_SECRET ?? '';
 
 // The drain's providers: the real HTTP adapters. postcodes.io is keyless.
 export function getDrainDeps(): DrainDeps {
@@ -122,6 +129,11 @@ export function getDrainDeps(): DrainDeps {
     vehicleRegistry:
       dvlaVesApiKey !== ''
         ? new DvlaVesRegistry({ apiKey: dvlaVesApiKey, ...(dvlaVesBaseUrl !== '' ? { baseUrl: dvlaVesBaseUrl } : {}) })
+        : null,
+    // One instance per warm function, so its access token is reused across runs.
+    fuelPrices:
+      fuelFinderClientId !== '' && fuelFinderClientSecret !== ''
+        ? new FuelFinderSource({ clientId: fuelFinderClientId, clientSecret: fuelFinderClientSecret })
         : null,
     now: isoNow,
     newId: prefixedId,

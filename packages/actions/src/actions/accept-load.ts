@@ -58,6 +58,10 @@ export const acceptLoadHandler: ActionHandler<AcceptLoadPayload, AcceptLoadResul
     if (load.status !== ('available' satisfies LoadStatus) || !canTransitionLoad(load.status, 'matched')) {
       throw new AppError('conflict', 'That load has already been taken.', { recoverable: false });
     }
+    // Held off the board for a price below its diesel cost (drain.ts).
+    if (load.fuelHold !== undefined) {
+      throw new AppError('conflict', 'That load is no longer available.', { recoverable: false });
+    }
     // Suspending a shipper withdraws its listings, but a carrier holding a
     // stale browse could still try — the load is not on offer, so say so.
     const shipper = (await tx.get(tenantDoc(load.tenantId))) as unknown as Tenant | null;

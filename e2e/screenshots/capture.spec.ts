@@ -30,6 +30,8 @@ test('shipper — create a load', async ({ page }) => {
   await page.locator('#source_city').fill('Trafford');
   await page.locator('#destination_city').fill('Leith');
   await page.locator('#price').fill('680');
+  // One vehicle size is compulsory: it sets the minimum price.
+  await page.getByRole('radio', { name: 'Artic' }).check();
   await page.screenshot({ path: `${DIR}/post-a-load.png`, fullPage: true });
 });
 

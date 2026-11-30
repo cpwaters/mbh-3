@@ -12,11 +12,19 @@ export interface FeatureFlags {
   // Carriers' vehicles checked against DVLA's register (tax, MOT, SORN,
   // scrapped). Needs the DVLA_VES_API_KEY secret on the server.
   vehicleChecks: boolean;
+  // A load cannot be posted for less than the diesel for its loaded leg.
+  // Needs the Fuel Finder credentials on the server for the diesel prices.
+  fuelMinimum: boolean;
 }
 
 export type FeatureKey = keyof FeatureFlags;
 
-export const DEFAULT_FEATURE_FLAGS: FeatureFlags = { ratings: false, dualOperator: false, vehicleChecks: false };
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
+  ratings: false,
+  dualOperator: false,
+  vehicleChecks: false,
+  fuelMinimum: false,
+};
 
 export interface FeatureInfo {
   key: FeatureKey;
@@ -43,6 +51,12 @@ export const FEATURES: readonly FeatureInfo[] = [
     label: 'DVLA vehicle checks',
     description:
       'Every vehicle added is checked with DVLA: taxed, MOT, SORN, scrapped or exported. Problems show as warnings; nobody is blocked. Needs the DVLA key on the server (docs/runbooks/integrations.md). After switching on, use Tools → Check all vehicles for the fleets already added.',
+  },
+  {
+    key: 'fuelMinimum',
+    label: 'Minimum load price (fuel cost)',
+    description:
+      'A load cannot be posted for less than the diesel for its loaded leg, in the vehicle size the shipper chose, at the median diesel price in the collection area (motorway services included). Shippers see the minimum as they fill in the form. Needs the Fuel Finder credentials on the server.',
   },
 ];
 

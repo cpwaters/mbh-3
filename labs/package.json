@@ -11,6 +11,11 @@
   "dependencies": {
     "@mbh/domain": "workspace:*",
     "@mbh/provider-dvla-ves": "workspace:*",
+    "fuel-finder": "tsx fuel-finder.ts"
+  },
+  "dependencies": {
+    "@mbh/domain": "workspace:*",
+    "@mbh/provider-fuel-finder": "workspace:*",
     "@mbh/provider-osrm": "workspace:*",
     "@mbh/provider-postcodes-io": "workspace:*",
     "@mbh/wire": "workspace:*"

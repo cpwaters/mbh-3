@@ -21,6 +21,13 @@ import {
   type Vehicle,
   compactRegistration,
   vehicleNeedsDvlaCheck,
+  type FuelIndex,
+  type Load,
+  isLoadVehicleSize,
+  loadPriceFloor,
+  METRES_PER_MILE,
+  resolveFeatureFlags,
+  shouldHoldForFuel,
   type PlanTier,
   type Tenant,
   type UserProfile,
@@ -28,6 +35,8 @@ import {
 import {
   auditDoc,
   billingConfigDoc,
+  featureFlagsDoc,
+  fuelIndexDoc,
   jobDoc,
   jobEventDoc,
   jobEvidenceCollection,
@@ -47,11 +56,13 @@ import type {
   Mailer,
   MailAttachment,
   ObjectStorageReader,
+  FuelPriceSource,
   PlanCatalog,
   RouteProvider,
   VehicleRegistry,
 } from '@mbh/provider-interfaces';
 import { samplePhotoPng, sampleSignaturePng } from './sample-pod-images.js';
+import { runFuelSync, type FuelSyncOutcome } from './fuel-sync.js';
 
 // The scheduled drain's logic, pure of the vendor SDKs and the clock so it
 // runs against the in-memory providers in CI and against Firestore + the real
@@ -70,6 +81,9 @@ export interface DrainDeps {
   // DVLA's vehicle register. null until the server has the DVLA key: a check
   // then fails with that reason.
   vehicleRegistry: VehicleRegistry | null;
+  // Fuel Finder, for the diesel price index behind the minimum load price.
+  // null until the server has the Fuel Finder credentials: no index is kept.
+  fuelPrices: FuelPriceSource | null;
   now(): string; // ISO-8601 UTC
   newId(prefix: string): string;
 }
@@ -84,6 +98,7 @@ export interface DrainSummary {
   retried: number; // recoverable failure, left pending for the next run
   failed: number; // permanently gave up
   skipped: number; // lost the claim race / nothing to do
+  fuel: FuelSyncOutcome; // what the fuel index refresh did this run
 }
 
 // Bound the work per invocation (the 1-minute schedule keeps draining) and the
@@ -102,6 +117,7 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     retried: 0,
     failed: 0,
     skipped: 0,
+    fuel: 'off',
   };
 
   summary.reclaimed = await reclaimStale(deps);
@@ -117,6 +133,8 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     summary[outcome] += 1;
   }
 
+  // After the queued work: one step of keeping the diesel index fresh.
+  summary.fuel = await runFuelSync(deps);
   return summary;
 }
 
@@ -233,11 +251,29 @@ async function recordEnrichment(
   await deps.store.runTransaction(async (tx) => {
     const task = await tx.get(taskPath);
     if (task === null || task.status !== 'claimed') return; // already settled elsewhere
-    tx.write({ kind: 'update', path: loadDoc(loadId), data: { route: { ...route } } });
-    // Mirror the route onto the carrier listing if the load is still available
-    // (the listing is gone once accepted — don't resurrect it).
     const listing = await tx.get(listingDoc(loadId));
-    if (listing !== null) {
+    const hold = await fuelHoldFor(tx, loadId, route, deps.now());
+
+    tx.write({
+      kind: 'update',
+      path: loadDoc(loadId),
+      data: { route: { ...route }, ...(hold !== null ? { fuelHold: { ...hold.hold } } : {}) },
+    });
+    if (hold !== null) {
+      // Clearly below its diesel cost on the server's own route: off the
+      // board until the shipper posts it again at a fair price.
+      if (listing !== null) tx.write({ kind: 'delete', path: listingDoc(loadId) });
+      tx.write(
+        systemAuditOp(deps, 'holdLoadBelowFuelCost', {
+          loadId,
+          priceGbpPence: hold.pricePence,
+          minimumPence: hold.hold.minimumPence,
+          distanceMiles: hold.hold.distanceMiles,
+        })
+      );
+    } else if (listing !== null) {
+      // Mirror the route onto the carrier listing if the load is still
+      // available (the listing is gone once accepted — don't resurrect it).
       tx.write({
         kind: 'update',
         path: listingDoc(loadId),
@@ -271,6 +307,36 @@ async function recordEnrichment(
       })
     );
   });
+}
+
+// The minimum-price backstop. The form and postLoad check the price against
+// the distance the form worked out; this checks again on the server's own
+// route, for anything that got past the form. Only an available load posted
+// while the minimum is on, with one vehicle size, can be held. Reads only.
+async function fuelHoldFor(
+  tx: { get(path: string): Promise<Record<string, unknown> | null> },
+  loadId: string,
+  route: LoadRoute,
+  now: string
+): Promise<{ hold: { minimumPence: number; distanceMiles: number; heldAt: string }; pricePence: number } | null> {
+  if (!resolveFeatureFlags(await tx.get(featureFlagsDoc())).fuelMinimum) return null;
+  const load = (await tx.get(loadDoc(loadId))) as unknown as Load | null;
+  if (load === null || load.status !== 'available' || load.fuelHold !== undefined) return null;
+  const sizes = load.postingDetails?.vehicleSizes ?? [];
+  const size = sizes.length === 1 ? sizes[0] : undefined;
+  if (size === undefined || !isLoadVehicleSize(size)) return null;
+  const index = (await tx.get(fuelIndexDoc())) as unknown as FuelIndex | null;
+  if (index === null) return null;
+  const floor = loadPriceFloor(index, {
+    distanceMiles: route.distanceMeters / METRES_PER_MILE,
+    vehicleSize: size,
+    collectionPostcode: load.origin.postcode,
+  });
+  if (!shouldHoldForFuel(load.priceGbpPence, floor)) return null;
+  return {
+    hold: { minimumPence: floor.minimumPence, distanceMiles: Math.round(floor.distanceMiles), heldAt: now },
+    pricePence: load.priceGbpPence,
+  };
 }
 
 // Billing: sends the invoice email once a job's proof of delivery lands

@@ -142,6 +142,13 @@ jobs:
             echo "DVLA_VES_BASE_URL=${{ vars.DVLA_VES_BASE_URL }}" >> functions/.env
             echo "drain -> DVLA at ${{ vars.DVLA_VES_BASE_URL }}"
           fi
+          # Fuel Finder credentials: keep the diesel price index behind the
+          # minimum load price. Without them no index is kept.
+          if [ -n "${{ secrets.FUEL_FINDER_CLIENT_ID }}" ]; then
+            echo "FUEL_FINDER_CLIENT_ID=${{ secrets.FUEL_FINDER_CLIENT_ID }}" >> functions/.env
+            echo "FUEL_FINDER_CLIENT_SECRET=${{ secrets.FUEL_FINDER_CLIENT_SECRET }}" >> functions/.env
+            echo "drain -> Fuel Finder configured"
+          fi
       - run: pnpm exec firebase deploy --only functions,hosting,firestore --project mybackhaul-app --non-interactive
       - run: pnpm smoke:prod
         env:

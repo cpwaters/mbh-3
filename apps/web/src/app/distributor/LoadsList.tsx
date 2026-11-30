@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Package, Weight, Box, Clock, Navigation, XCircle, Copy, Wrench } from 'lucide-react';
+import { AlertTriangle, Package, Weight, Box, Clock, Navigation, XCircle, Copy, Wrench } from 'lucide-react';
 import { formatGbp } from '@mbh/domain';
 import { genRequestId } from '@mbh/client';
 import type { ShipperLoad } from '@mbh/provider-interfaces';
@@ -264,6 +264,18 @@ export default function LoadsList() {
               destination={load.destination}
             />
             <JobCardPayment amount={formatGbp(load.priceGbpPence)} />
+            {load.status === 'available' && load.fuelHold !== null && (
+              <JobCardSection>
+                <div role="alert" className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Off the board.</strong> On the {load.fuelHold.distanceMiles}-mile route, {formatGbp(load.priceGbpPence)} is
+                    below the diesel for the run. Cancel it and post it again at{' '}
+                    {formatGbp(load.fuelHold.minimumPence)} or more.
+                  </span>
+                </div>
+              </JobCardSection>
+            )}
             <JobCardSection>
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                 <div>

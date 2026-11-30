@@ -127,7 +127,9 @@ export const reinstateCompanyHandler: ActionHandler<ReinstateCompanyPayload, Rei
     const loads = await availableLoads(tx, payload.tenantId);
 
     tx.write({ kind: 'update', path: tenantDoc(payload.tenantId), data: { status: 'active', reinstatedAt: ctx.now } });
+    // A load held for a price below its diesel cost stays off the board.
     for (const load of loads) {
+      if (load.fuelHold !== undefined) continue;
       tx.write({ kind: 'set', path: listingDoc(load.loadId), data: { ...listingFromLoad(load) } });
     }
 

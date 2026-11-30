@@ -11,6 +11,7 @@
     { "path": "../packages/wire" },
     { "path": "../packages/providers/postcodes-io" },
     { "path": "../packages/providers/osrm" },
-    { "path": "../packages/providers/dvla-ves" }
+    { "path": "../packages/providers/dvla-ves" },
+    { "path": "../packages/providers/fuel-finder" }
   ]
 }

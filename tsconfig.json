@@ -15,6 +15,7 @@
     { "path": "packages/providers/firestore" },
     { "path": "packages/providers/postcodes-io" },
     { "path": "packages/providers/dvla-ves" },
+    { "path": "packages/providers/fuel-finder" },
     { "path": "packages/providers/stripe" },
     { "path": "packages/providers/osrm" },
     { "path": "packages/providers/nodemailer" },

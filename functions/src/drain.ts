@@ -28,7 +28,10 @@ export const drain = onSchedule(
   },
   async () => {
     const summary = await runDrainOnce(getDrainDeps());
-    if (summary.enriched + summary.priced + summary.checked + summary.failed + summary.retried + summary.reclaimed > 0) {
+    if (
+      summary.enriched + summary.priced + summary.checked + summary.failed + summary.retried + summary.reclaimed > 0 ||
+      summary.fuel === 'failed'
+    ) {
       logger.info('drain processed outbound work', summary);
     }
   }
