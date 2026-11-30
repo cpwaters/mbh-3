@@ -11,6 +11,7 @@ import { useFeatureFlags } from '../components/useFeatureFlags';
 import { useVehicles } from '../components/useVehicles';
 import { dispatchAction } from '../lib/dispatch';
 import { PAGE } from '../components/page-width';
+import { DvlaStatus } from '../components/DvlaStatus';
 
 // Ported from the mbh-2 prototype (client/src/pages/Profile.tsx): the profile
 // card + personal/company/address/contact/driver sections + the vehicle list.
@@ -61,7 +62,8 @@ export default function Profile() {
   }
   const { loading, profile, reload: reloadProfile } = useProfile(actorId);
   // Ratings show only while the founder has them switched on (Admin → Features).
-  const ratingsOn = useFeatureFlags().flags.ratings;
+  const { flags } = useFeatureFlags();
+  const ratingsOn = flags.ratings;
   // Sent here by an ADR load's "Add ADR certificate": open that form.
   const addAdr = (useLocation().state as { addAdr?: boolean } | null)?.addAdr === true;
   const { vehicles, reload: reloadVehicles } = useVehicles(carrierTenantId);
@@ -368,6 +370,9 @@ export default function Profile() {
                           </div>
                         )}
                       </div>
+                      {flags.vehicleChecks && carrierTenantId !== null && (
+                        <DvlaStatus vehicle={vehicle} tenantId={carrierTenantId} onChanged={reloadVehicles} />
+                      )}
                       <button
                         onClick={() => void retire(vehicle.vehicleId)}
                         className="mt-3 text-xs text-gray-400 hover:text-red-600 transition-colors"

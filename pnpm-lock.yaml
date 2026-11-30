@@ -217,6 +217,9 @@ importers:
       '@mbh/domain':
         specifier: workspace:*
         version: link:../packages/domain
+      '@mbh/provider-dvla-ves':
+        specifier: workspace:*
+        version: link:../packages/providers/dvla-ves
       '@mbh/provider-osrm':
         specifier: workspace:*
         version: link:../packages/providers/osrm

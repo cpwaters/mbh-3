@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "postcodes-io": "tsx postcodes-io.ts",
-    "osrm": "tsx osrm.ts"
+    "osrm": "tsx osrm.ts",
+    "dvla-ves": "tsx dvla-ves.ts"
   },
   "dependencies": {
     "@mbh/domain": "workspace:*",
+    "@mbh/provider-dvla-ves": "workspace:*",
     "@mbh/provider-osrm": "workspace:*",
     "@mbh/provider-postcodes-io": "workspace:*",
     "@mbh/wire": "workspace:*"

@@ -10,6 +10,7 @@
     { "path": "../packages/domain" },
     { "path": "../packages/wire" },
     { "path": "../packages/providers/postcodes-io" },
-    { "path": "../packages/providers/osrm" }
+    { "path": "../packages/providers/osrm" },
+    { "path": "../packages/providers/dvla-ves" }
   ]
 }

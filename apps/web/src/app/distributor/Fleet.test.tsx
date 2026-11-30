@@ -8,8 +8,12 @@ import { AppProvider } from '../context';
 import { makeMockApp } from '../stories/mock';
 
 const vehiclesForTenant = vi.fn();
+let vehicleChecks = false;
 vi.mock('../../lib/reader', () => ({
-  getReader: () => ({ vehiclesForTenant: (...args: unknown[]) => vehiclesForTenant(...args) }),
+  getReader: () => ({
+    vehiclesForTenant: (...args: unknown[]) => vehiclesForTenant(...args),
+    featureFlags: async () => ({ ratings: false, dualOperator: false, vehicleChecks }),
+  }),
 }));
 
 function vehicle(overrides: Partial<Vehicle> = {}): Vehicle {
@@ -59,6 +63,7 @@ function renderFleet() {
 afterEach(() => {
   vi.unstubAllGlobals();
   vehiclesForTenant.mockReset();
+  vehicleChecks = false;
 });
 
 describe("Fleet — a shipper's own vehicles", () => {
@@ -131,5 +136,66 @@ describe("Fleet — a shipper's own vehicles", () => {
     };
     expect(body.type).toBe('retireVehicle');
     expect(body.payload).toMatchObject({ carrierTenantId: 'carrier-sb', vehicleId: 'veh-1' });
+  });
+});
+
+describe('Fleet — DVLA checks', () => {
+  const taxedWithMot = {
+    checkedAt: '2026-11-30T12:00:00.000Z',
+    registration: 'AB12CDE',
+    found: true,
+    vehicle: { make: 'VOLVO', taxStatus: 'Taxed', taxDueDate: '2099-06-01', motStatus: 'Valid', motExpiry: '2099-03-12' },
+  };
+
+  it('shows nothing about DVLA while checks are switched off', async () => {
+    vehiclesForTenant.mockResolvedValue([vehicle({ dvla: taxedWithMot })]);
+    renderFleet();
+    await waitFor(() => expect(screen.getByText('Volvo FH16')).toBeInTheDocument());
+    expect(screen.queryByText(/DVLA/)).not.toBeInTheDocument();
+  });
+
+  it('ticks a vehicle DVLA has no problem with', async () => {
+    vehicleChecks = true;
+    vehiclesForTenant.mockResolvedValue([vehicle({ dvla: taxedWithMot })]);
+    renderFleet();
+    expect(await screen.findByText('Checked with DVLA')).toBeInTheDocument();
+    expect(screen.getByText(/Taxed · MOT to 12 Mar 2099/)).toBeInTheDocument();
+  });
+
+  it('warns, in plain words, about a vehicle off the road', async () => {
+    vehicleChecks = true;
+    vehiclesForTenant.mockResolvedValue([
+      vehicle({ dvla: { ...taxedWithMot, vehicle: { make: 'VOLVO', taxStatus: 'SORN', motStatus: 'Not valid' } } }),
+    ]);
+    renderFleet();
+    const warnings = await screen.findByRole('list', { name: 'DVLA warnings' });
+    expect(warnings).toHaveTextContent('Declared off the road (SORN)');
+    expect(warnings).toHaveTextContent('MOT expired');
+    expect(screen.queryByText('Checked with DVLA')).not.toBeInTheDocument();
+  });
+
+  it('says a just-added vehicle is being checked, and never offers a check for a trailer', async () => {
+    vehicleChecks = true;
+    vehiclesForTenant.mockResolvedValue([
+      vehicle({ dvlaQueuedAt: '2026-11-30T12:00:00.000Z' }),
+      vehicle({ vehicleId: 'veh-2', vehicleType: 'trailer', registration: '', make: '', model: '', year: 0, trailerNumber: 'TR-1' }),
+    ]);
+    renderFleet();
+    expect(await screen.findByText('Checking with DVLA…')).toBeInTheDocument();
+    expect(screen.getAllByText(/DVLA/)).toHaveLength(1);
+  });
+
+  it('asks DVLA again for the vehicle when told to', async () => {
+    vehicleChecks = true;
+    vehiclesForTenant.mockResolvedValue([vehicle({ dvla: taxedWithMot })]);
+    const fetchMock = vi.fn().mockResolvedValue({ json: async () => ({ ok: true, result: { vehicleId: 'veh-1' } }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderFleet();
+    await user.click(await screen.findByRole('button', { name: /check again/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as { type: string; payload: Record<string, string> };
+    expect(body).toMatchObject({ type: 'recheckVehicle', payload: { carrierTenantId: 'carrier-sb', vehicleId: 'veh-1' } });
+    expect(await screen.findByText('Checking with DVLA…')).toBeInTheDocument();
   });
 });

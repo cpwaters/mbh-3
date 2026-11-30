@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, Mail, MapPin, X } from 'lucide-react';
+import { Check, Loader2, Mail, MapPin, Truck, X } from 'lucide-react';
 import { genRequestId } from '@mbh/client';
 import { useApp } from '../context';
 import { dispatchAction } from '../../lib/dispatch';
@@ -129,6 +129,7 @@ export function AdminTools() {
       </div>
 
       <PlaceListings />
+      <CheckAllVehicles />
     </div>
   );
 }
@@ -179,6 +180,57 @@ function PlaceListings() {
             {state.placed} placed now
             {state.requeued > 0 ? `, ${state.requeued} sent to be located (on the map within a minute or two)` : ''}
             {state.described > 0 ? `, ${state.described} given their vehicle details` : ''}.
+          </span>
+        )}
+        {state.kind === 'error' && (
+          <span className="inline-flex items-center gap-1.5 text-red-700">
+            <X className="w-4 h-4" />
+            {state.message}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Switching DVLA vehicle checks on only checks vehicles added from then on.
+// This queues the fleets already added, a hundred at a time.
+function CheckAllVehicles() {
+  const app = useApp();
+  const [state, setState] = useState<
+    { kind: 'idle' } | { kind: 'busy' } | { kind: 'done'; queued: number; remaining: number } | { kind: 'error'; message: string }
+  >({ kind: 'idle' });
+
+  async function run(): Promise<void> {
+    setState({ kind: 'busy' });
+    const res = await dispatchAction(app.auth.getIdToken, 'checkAllVehicles', {}, genRequestId());
+    if (!res.ok) setState({ kind: 'error', message: res.error.message });
+    else setState({ kind: 'done', queued: res.result.queued as number, remaining: res.result.remaining as number });
+  }
+
+  return (
+    <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-6 max-w-2xl">
+      <h3 className="text-lg font-bold text-gray-900 mb-1">Check all vehicles with DVLA</h3>
+      <p className="text-gray-600 text-sm mb-4">
+        Checks every vehicle not checked in the last day: tax, MOT, SORN, scrapped or exported. Results show on each
+        company&apos;s fleet within a few minutes. Needs DVLA vehicle checks switched on under Features. Safe to press more
+        than once.
+      </p>
+      <button
+        type="button"
+        onClick={() => void run()}
+        disabled={state.kind === 'busy'}
+        className="inline-flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-indigo-700 disabled:opacity-60 transition-colors"
+      >
+        {state.kind === 'busy' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />}
+        {state.kind === 'busy' ? 'Queuing…' : 'Check all vehicles'}
+      </button>
+      <div className="mt-3 text-sm" role="status">
+        {state.kind === 'done' && (
+          <span className="inline-flex items-center gap-1.5 text-emerald-700">
+            <Check className="w-4 h-4" />
+            {state.queued === 0 ? 'Nothing to check: every vehicle was checked in the last day.' : `${state.queued} sent to DVLA.`}
+            {state.remaining > 0 ? ` ${state.remaining} more to go: press again.` : ''}
           </span>
         )}
         {state.kind === 'error' && (
