@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { User, Star, Truck, MapPin, Phone, Building, FileText, Calendar, UserPlus, Copy, Check } from 'lucide-react';
 import { genRequestId } from '@mbh/client';
-import { VEHICLE_TYPE_LABELS, VEHICLE_CONFIGURATION_LABELS, type VehicleType, type VehicleConfiguration } from '@mbh/domain';
+import {
+  VEHICLE_TYPE_LABELS,
+  VEHICLE_CONFIGURATION_LABELS,
+  formatUkDate,
+  type VehicleType,
+  type VehicleConfiguration,
+} from '@mbh/domain';
 import { useApp } from './context';
 import CompanyLogo from './CompanyLogo';
 import AdrCertificateCard from './AdrCertificateCard';
@@ -232,7 +238,7 @@ export default function Profile() {
             <Field label="First Name" value={profile?.firstName} />
             <Field label="Last Name" value={profile?.lastName} />
             <Field label="Email" value={email} />
-            <Field label="Date of Birth" value={profile?.dateOfBirth} />
+            <Field label="Date of Birth" value={profile?.dateOfBirth ? formatUkDate(profile.dateOfBirth) : undefined} />
           </Section>
 
           <Section icon={<Building className="w-5 h-5 text-blue-600" />} title="Company Information">

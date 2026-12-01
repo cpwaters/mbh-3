@@ -79,6 +79,14 @@ export function adrCertificateStatus(cert: AdrCertificate | undefined | null, no
   return cert.expiresOn >= ukDate(nowIso) ? 'valid' : 'expired';
 }
 
+// "07/03/1985": a calendar date (YYYY-MM-DD, as a date field stores it) the
+// way the UK writes it. Anything that is not such a date comes back as it is.
+export function formatUkDate(value: string): string {
+  if (!isCalendarDate(value)) return value;
+  const [y, m, d] = value.split('-');
+  return `${d}/${m}/${y}`;
+}
+
 // "12 March 2027", for messages and the profile page.
 export function formatCalendarDate(value: string): string {
   if (!isCalendarDate(value)) return value;
