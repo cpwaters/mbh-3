@@ -373,6 +373,14 @@ screenshots.config) writes PNGs into apps/web/public/guide/ (committed); the
 guide embeds them. NOT part of CI (no binary churn) — regenerate when the UI
 changes. An E2E journey asserts the guide page + link work.
 
+The captures are desktop (1280x720, the guide's layout is built for that) in
+UK English (`LANG=en_GB` for the browser, so date fields read dd/mm/yyyy).
+The shipper capture answers postcodes.io and OSRM itself with fixed data, so
+the route preview and distance fill in without those services. Map tiles are
+still fetched from OpenStreetMap: on a network that blocks them the preview's
+map is plain grey. The delivery confirmation is captured offline, as in a
+yard. map.png is not used by the guide.
+
 Full suite: 131 unit + 13 contract + 23 rules + 4 functions-integration +
 8 full-loop E2E green; typecheck, lint, check:web, prod+emulator builds pass.
 
