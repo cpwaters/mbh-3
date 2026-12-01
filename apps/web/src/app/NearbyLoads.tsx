@@ -21,6 +21,7 @@ import { useNearbyListings } from '../components/useNearbyListings';
 import { useAdrStatus } from '../components/useAdrStatus';
 import { VehicleFilter, useVehicleFilter } from '../components/VehicleFilter';
 import { ShareLoad } from '../components/ShareLoad';
+import { ConfirmAcceptLoad } from '../components/ConfirmAcceptLoad';
 import {
   AdrAcceptNote,
   JobCard,
@@ -48,6 +49,8 @@ export default function NearbyLoads() {
   const [radius, setRadius] = useState<RadiusMiles>(loadRadius);
   const [selected, setSelected] = useState<string | null>(null);
   const [accepting, setAccepting] = useState<string | null>(null);
+  // The load whose Accept was tapped, awaiting the carrier's confirmation.
+  const [confirming, setConfirming] = useState<Listing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement | null>());
 
@@ -132,6 +135,17 @@ export default function NearbyLoads() {
 
   return (
     <div className={`${PAGE} space-y-6`}>
+      {confirming !== null && (
+        <ConfirmAcceptLoad
+          load={confirming}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const load = confirming;
+            setConfirming(null);
+            void accept(load);
+          }}
+        />
+      )}
       <div>
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Loads near you</h1>
         <p className="text-gray-600">Backhauls with a collection within your chosen distance — of where you are now, or of a postcode.</p>
@@ -338,7 +352,7 @@ export default function NearbyLoads() {
                   <JobCardActions>
                     <button
                       type="button"
-                      onClick={() => void accept(listing)}
+                      onClick={() => setConfirming(listing)}
                       disabled={hasActiveJob || accepting === listing.loadId || adrBlockFor(listing) !== null}
                       className="w-full sm:flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >

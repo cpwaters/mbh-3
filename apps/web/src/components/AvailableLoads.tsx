@@ -8,6 +8,7 @@ import { useNearbyListings } from './useNearbyListings';
 import type { AdrState } from './useAdrStatus';
 import { VehicleFilter, useVehicleFilter } from './VehicleFilter';
 import { ShareLoad } from './ShareLoad';
+import { ConfirmAcceptLoad } from './ConfirmAcceptLoad';
 import {
   JobCard,
   JobCardRoute,
@@ -67,6 +68,8 @@ export function AvailableLoads({
 }) {
   const [expandedLoadId, setExpandedLoadId] = useState<string | null>(null);
   const [acceptingLoadId, setAcceptingLoadId] = useState<string | null>(null);
+  // The load whose Accept was tapped, awaiting the carrier's confirmation.
+  const [confirming, setConfirming] = useState<Listing | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // The carrier's vehicle filter (size and type), then rank what is left by
@@ -98,6 +101,17 @@ export function AvailableLoads({
 
   return (
     <div className={PAGE}>
+      {confirming !== null && (
+        <ConfirmAcceptLoad
+          load={confirming}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const load = confirming;
+            setConfirming(null);
+            void handleAccept(load);
+          }}
+        />
+      )}
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Available Loads</h1>
         <p className="text-gray-600">
@@ -254,7 +268,7 @@ export function AvailableLoads({
 
               <JobCardActions>
                 <button
-                  onClick={() => void handleAccept(load)}
+                  onClick={() => setConfirming(load)}
                   disabled={hasActiveJob || adrBlock !== null || acceptingLoadId === load.loadId}
                   className="w-full sm:flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600"
                 >

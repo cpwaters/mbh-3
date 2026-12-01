@@ -326,6 +326,10 @@ test('a carrier browses available loads and accepts one', async ({ page }) => {
   await expect(row).toContainText('Cardiff');
 
   await row.getByRole('button', { name: 'Accept Load' }).click();
+  // A dialog asks first; confirm it.
+  const confirm = page.getByRole('dialog', { name: 'Accept this load?' });
+  await expect(confirm).toContainText('Avonmouth');
+  await confirm.getByRole('button', { name: 'Accept load' }).click();
 
   // Accepted -> the driver now has an active delivery on the Active Jobs page.
   // GPS progress advances the real status to in_transit, so the location-gated

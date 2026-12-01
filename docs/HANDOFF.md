@@ -905,6 +905,12 @@ details were emailed to …". `loadsForShipper` now reads all the shipper's
 jobs (one per load), not only delivered ones. Jobs accepted before this have
 no `carrierContact`, so they show no section.
 
+**Confirm before accepting.** Accept Load (Available Loads and Loads near
+you) opens a dialog, `ConfirmAcceptLoad`. It shows the route, collect-by
+date and price, and says the shipper will be sent the carrier's details.
+Nothing is dispatched until the carrier presses **Accept load**. Cancel,
+Escape or a tap outside closes it.
+
 ## DVLA vehicle checks, phase 1a (built; switched off)
 
 ADR-0005 has the plan for all the government data checks. Built so far:
