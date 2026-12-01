@@ -7,8 +7,8 @@ delivery record, not the listing, as the product's legal core.
 ## 1. Who pays
 
 Every sign-up gets a 30-day free trial of the whole product. After it,
-without a subscription a company may post one load a day and pick up one
-load a day. Subscriptions through Stripe lift those limits: shippers on
+without a subscription a company may post one load a month and pick up one
+load a month. Subscriptions through Stripe lift those limits: shippers on
 Starter / Growth / Fleet (how many loads they can post), and drivers on
 Driver New (20 pick-ups a month), Driver Fleet (60) or Driver Pro
 (unlimited) — priced well below the shipper plans, because a driver is an

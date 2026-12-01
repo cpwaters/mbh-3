@@ -1,6 +1,6 @@
 // Subscriptions. Every company starts with a 30-day free trial. After it,
-// without a plan, a company may post one load a day and pick up one load a
-// day; shipper plans lift the posting limit and the Driver plans — lower,
+// without a plan, a company may post one load a month and pick up one load a
+// month; shipper plans lift the posting limit and the Driver plans — lower,
 // individual prices — lift the pick-up limit to a monthly allowance
 // (00-product-brief.md §1, ADR-0004). Tiers are derived from the Stripe Price — by the price's lookup
 // key, which the provisioning script sets and which travels on every
@@ -99,24 +99,24 @@ export interface Allowance {
 }
 
 // Posting loads. Shipper plans buy a monthly allowance; with no plan (or
-// only a Driver plan, which buys picking up, not posting) it is one a day.
+// only a Driver plan, which buys picking up, not posting) it is one a month.
 export const POSTING_ALLOWANCE: Readonly<Record<EffectiveTier, Allowance | null>> = {
-  free: { count: 1, per: 'day' },
+  free: { count: 1, per: 'month' },
   trial: null,
   starter: { count: 25, per: 'month' },
   growth: { count: 100, per: 'month' },
   fleet: null,
-  driver_new: { count: 1, per: 'day' },
-  driver_fleet: { count: 1, per: 'day' },
-  driver_pro: { count: 1, per: 'day' },
+  driver_new: { count: 1, per: 'month' },
+  driver_fleet: { count: 1, per: 'month' },
+  driver_pro: { count: 1, per: 'month' },
   dual_operator: null,
 };
 
 // Picking up (accepting) loads. Driver New and Driver Fleet buy a monthly
 // allowance; Driver Pro is unlimited. A shipper plan covers a company that also
-// carries, the way it always has. With no plan it is one a day.
+// carries, the way it always has. With no plan it is one a month.
 export const PICKUP_ALLOWANCE: Readonly<Record<EffectiveTier, Allowance | null>> = {
-  free: { count: 1, per: 'day' },
+  free: { count: 1, per: 'month' },
   trial: null,
   starter: null,
   growth: null,

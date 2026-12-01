@@ -225,12 +225,12 @@ describe('the load allowance', () => {
     for (let i = 0; i < 5; i += 1) await post(h, `r-${i}`);
   });
 
-  it('lets a free shipper post one load a day, and says how to get more', async () => {
+  it('lets a free shipper post one load a month, and says how to get more', async () => {
     const h = await makeHarness();
     await enforce(h);
     await post(h, 'r-1');
     const err = await expectAppError(post(h, 'r-2'), 'forbidden');
-    expect(err.message).toMatch(/1 load a day.*shipper plan under Billing/);
+    expect(err.message).toMatch(/1 load a month.*shipper plan under Billing/);
   });
 
   it('starts a new day at UK midnight: yesterday’s post does not count', async () => {
@@ -368,7 +368,7 @@ describe('accepting loads after the trial', () => {
     await expect(accept(h, await postedLoad(h))).resolves.toBeTruthy();
   });
 
-  it('allows one pick-up a day once the trial has ended with no plan, and says how to get more', async () => {
+  it('allows one pick-up a month once the trial has ended with no plan, and says how to get more', async () => {
     const h = await makeHarness();
     const first = ((await post(h, 'r-post-1')) as { loadId: string }).loadId;
     const second = ((await post(h, 'r-post-2')) as { loadId: string }).loadId;
@@ -385,7 +385,7 @@ describe('accepting loads after the trial', () => {
       h.run('driver-2', { type: 'acceptLoad', payload: { carrierTenantId: 'carrier-1', loadId: second }, requestId: 'r-a2' }),
       'forbidden'
     );
-    expect(err.message).toMatch(/1 load a day.*Driver plan/);
+    expect(err.message).toMatch(/1 load a month.*Driver plan/);
   });
 
   it('does not count a pick-up from yesterday', async () => {
@@ -618,7 +618,7 @@ describe('a company that both ships and carries, with Dual Operator accounts swi
       }),
       'forbidden'
     );
-    expect(err.message).toMatch(/1 load a day.*Dual Operator Unlimited plan/);
+    expect(err.message).toMatch(/1 load a month.*Dual Operator Unlimited plan/);
   });
 
   it('on the combined plan, picks up without limit', async () => {

@@ -75,7 +75,11 @@ function Meter({ label, used, allowance }: { label: string; used: number; allowa
           style={{ width: `${Math.min(100, (used / allowance.count) * 100)}%` }}
         />
       </div>
-      {full && allowance.per === 'day' && <p className="text-xs text-gray-500 mt-1">Resets at midnight.</p>}
+      {full && (
+        <p className="text-xs text-gray-500 mt-1">
+          {allowance.per === 'day' ? 'Resets at midnight.' : 'Resets on the 1st of the month.'}
+        </p>
+      )}
     </div>
   );
 }
@@ -171,12 +175,12 @@ export default function Billing() {
         <p className="text-gray-600">
           Every account starts with a {TRIAL_DAYS}-day free trial. After it, without a plan you can{' '}
           {combined
-            ? `post one load and pick up one load a day — the ${PLAN_LABELS.dual_operator} plan lifts both`
+            ? `post one load and pick up one load a month — the ${PLAN_LABELS.dual_operator} plan lifts both`
             : ships && carries
-              ? 'post one load and pick up one load a day — a shipper plan lets you post more, and a Driver plan lets you pick up more'
+              ? 'post one load and pick up one load a month — a shipper plan lets you post more, and a Driver plan lets you pick up more'
               : ships
-                ? 'post one load a day — a shipper plan lets you post more'
-                : 'pick up one load a day — a Driver plan lets you pick up more'}
+                ? 'post one load a month — a shipper plan lets you post more'
+                : 'pick up one load a month — a Driver plan lets you pick up more'}
           .
         </p>
       </div>

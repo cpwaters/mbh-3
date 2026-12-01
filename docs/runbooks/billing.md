@@ -192,8 +192,8 @@ Tick "Enforce plans" in the back office and save. From then on:
   created before trials existed count 30 days from when they were created,
   so many will already be past it. Give any you want to keep a plan first
   (below).
-- After the trial, a company with no plan can post **one load a day** and
-  pick up **one load a day**. The day resets at midnight UK time.
+- After the trial, a company with no plan can post **one load a month** and
+  pick up **one load a month**. The month resets on the 1st.
 - A shipper plan lifts posting (Starter 25 a month, Growth 100, Fleet
   unlimited).
 - A Driver plan lifts pick-ups: Driver New to 20 a month, Driver Fleet to
