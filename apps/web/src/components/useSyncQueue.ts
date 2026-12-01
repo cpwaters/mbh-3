@@ -10,6 +10,9 @@ export interface QueueView {
   pending: number;
   online: boolean;
   enqueue: (type: string, payload: unknown, requestId: string) => Promise<void>;
+  // Saves a record on the device without waiting to send it: resolves as soon
+  // as it is durable. The caller decides how long to wait for delivery.
+  save: (type: string, payload: unknown, requestId: string) => Promise<void>;
   drainNow: () => Promise<DrainSummary>;
   // Re-arm a failed record and try to send it again.
   retry: (requestId: string) => Promise<void>;
@@ -39,14 +42,21 @@ export function useSyncQueue(getIdToken: () => Promise<string | null>): QueueVie
     return summary;
   }, [queue, refresh]);
 
-  const enqueue = useCallback(
+  const save = useCallback(
     async (type: string, payload: unknown, requestId: string) => {
       await queue.enqueue(type, payload, requestId);
       await refresh();
+    },
+    [queue, refresh]
+  );
+
+  const enqueue = useCallback(
+    async (type: string, payload: unknown, requestId: string) => {
+      await save(type, payload, requestId);
       // Try to deliver straight away; if offline it stays queued, honestly.
       await drainNow();
     },
-    [queue, refresh, drainNow]
+    [save, drainNow]
   );
 
   const retry = useCallback(
@@ -89,5 +99,5 @@ export function useSyncQueue(getIdToken: () => Promise<string | null>): QueueVie
     };
   }, [refresh, drainNow]);
 
-  return { items, pending: items.length, online, enqueue, drainNow, retry, remove };
+  return { items, pending: items.length, online, enqueue, save, drainNow, retry, remove };
 }

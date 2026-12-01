@@ -25,6 +25,7 @@ export function makeMockApp(over: Partial<AppData> = {}): AppData {
       pending: 0,
       online: true,
       enqueue: async () => {},
+      save: async () => {},
       drainNow: async () => ({ delivered: 0, retrying: 0, failedPermanent: 0 }),
       retry: async () => {},
       remove: async () => {},
