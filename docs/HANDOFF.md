@@ -826,41 +826,37 @@ one-line summary while any is on); open, every button is one width, the
 widest's, in a grid that keeps two columns on a 320px phone. Admin → Tools
 → "Place loads" also gives older listings their vehicle details.
 
-## Plan prices set from the back office (built)
+## Plan prices: set in Stripe, read by the app (built)
 
-The founder changes a plan's monthly price in Admin → Billing
-(`setPlanPrice`, founder only, idempotent, audited). The action never calls
-Stripe: it writes `platformConfig/planPrices[tier] = { pence, status:
-'pending' }` and queues an outbox `syncPlanPrice` task. A second change to the
-same plan is refused while one is pending.
+The founder asked (December 2026) to scrap changing prices from the back
+office: prices are set in Stripe only. The setPlanPrice action, the drain's
+syncPlanPrice and the Stripe code that made prices and links have gone.
+What is left:
 
-The drain (`processSyncPlanPrice`) calls `PlanCatalog.setMonthlyPrice`
-(interface in provider-interfaces; `StripePlanCatalog` in providers/stripe;
-`InMemoryPlanCatalog` in mocks). The Stripe adapter makes a new monthly GBP
-price on the plan's product with `transfer_lookup_key`, one active payment
-link selling it (older links for the plan switched off), the portal's
-switcher pointed at it, and the product's other monthly prices archived.
-Every step looks before it writes, so a retry finishes a half-done change.
-4xx other than 429 is permanent; 5xx/429/network retry. On success one
-transaction writes the new link and price into `platformConfig/billing`,
-marks the planPrices entry done, closes the task and adds a system audit
-entry. On final failure `settle` marks the entry failed with Stripe's
-message in the same transaction.
+- **Saving links.** The founder pastes each plan's payment link in Admin →
+  Billing (`setBillingConfig`, which no longer takes prices). For every link
+  that changed, it queues a `readPlanPrice` outbox task and marks
+  `platformConfig/planPrices[tier] = { link, status: 'checking' }`. A changed
+  or removed link drops the plan's old `monthlyPricePence`.
+- **Reading the price.** The drain (`processReadPlanPrice`) calls the
+  read-only `PlanCatalog.priceForPaymentLink`. `StripePlanCatalog` lists the
+  account's payment links, a page at a time, finds the pasted address, and
+  reads its line item's price. `InMemoryPlanCatalog` in mocks.
+- **Judging it.** `linkedPriceProblem` in domain/billing.ts refuses a link that
+  is switched off, one-off, not monthly, not GBP, untagged, or another plan's.
+  It records the reason on the plan's check (`failed`). Otherwise one
+  transaction writes the pence to `billingConfig.monthlyPricePence[tier]` and
+  marks the check `done`, unless the link was swapped meanwhile.
+- **Refresh.** `refreshPlanPrices` (founder) re-reads every link, for a price
+  changed in Stripe behind an unchanged link.
+- **Retired tasks.** A `syncPlanPrice` task still queued is closed as failed,
+  saying prices are changed in Stripe now.
 
-Existing subscribers keep their price. Because the lookup key moves to the
-new price, the webhook now reads the plan with `tierFromPrice`: the lookup
-key first, then `metadata.mbh_tier`, which every price we make or adopt
-carries and which never moves.
-
-`setBillingConfig` no longer needs `monthlyPricePence`. When it is omitted
-(as the back office now does), the stored prices are kept. The Billing page
-polls planPrices every 4 seconds while a change is pending, and refills the
-form with the new link once it lands.
-
-Needs the `STRIPE_SECRET_KEY` repo secret (written to functions/.env at
-deploy, same stopgap path as the webhook secret). Without it,
-`planCatalog` is null and a price change fails, saying so. See
-docs/runbooks/billing.md §4a.
+The back office shows each price read-only, polls while any is
+`checking`, and offers **Refresh prices from Stripe**. The webhook still
+reads the plan with `tierFromPrice` (lookup key, then `metadata.mbh_tier`).
+Needs `STRIPE_SECRET_KEY`, read-only is enough: Payment Links and Prices.
+See docs/runbooks/billing.md §4a.
 
 ## DVLA vehicle checks, phase 1a (built; switched off)
 

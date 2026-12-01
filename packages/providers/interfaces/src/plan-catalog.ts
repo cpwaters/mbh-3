@@ -1,19 +1,11 @@
-import type { PlanTier } from '@mbh/domain';
+import type { LinkedPrice } from '@mbh/domain';
 
-// Where a plan's monthly price is set at the payment provider. Called only by
-// the drain (never in a user's request), when the founder changes a price in
-// the back office.
-//
-// setMonthlyPrice must be safe to call again after a crash part-way through:
-// a second call with the same amount finishes the job rather than duplicating
-// it. Subscribers already paying the old price keep paying it.
-export interface PlanPriceResult {
-  priceId: string; // the price now sold for the plan
-  paymentLink: string; // the public link that sells it (may be a new URL)
-}
-
+// Reads what a plan's payment link sells at the payment provider. Prices are
+// set there, never from the app; this only looks. Called only by the drain
+// (never in a user's request), when the founder saves a new link or asks for
+// a refresh in the back office.
 export interface PlanCatalog {
-  setMonthlyPrice(tier: PlanTier, pence: number): Promise<PlanPriceResult>;
+  priceForPaymentLink(url: string): Promise<LinkedPrice>;
 }
 
 export class PlanCatalogError extends Error {

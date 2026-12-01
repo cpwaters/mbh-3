@@ -16,6 +16,7 @@ import {
   tierFromLookupKey,
   activeOverride,
   freePlanExpiry,
+  linkedPriceProblem,
   companyKind,
   tiersFor,
   POSTING_ALLOWANCE,
@@ -286,5 +287,23 @@ describe('a company that both ships and carries', () => {
     // One-sided companies are told what they were before.
     expect(checkAcceptAllowed('free', 1)).toMatchObject({ message: expect.stringMatching(/Driver plan/) });
     expect(checkLoadAllowance('free', 1)).toMatchObject({ message: expect.stringMatching(/shipper plan/) });
+  });
+});
+
+describe('whether a payment link’s price can be a plan’s', () => {
+  const ok = {
+    priceId: 'price_1',
+    pence: 4900,
+    currency: 'gbp',
+    interval: 'month',
+    intervalCount: 1,
+    tier: 'starter' as const,
+    linkActive: true,
+  };
+  it('accepts a monthly pounds price tagged with the plan, and says what is wrong otherwise', () => {
+    expect(linkedPriceProblem('starter', ok)).toBeNull();
+    expect(linkedPriceProblem('starter', { ...ok, interval: 'year' })).toMatch(/not billed monthly/);
+    expect(linkedPriceProblem('starter', { ...ok, intervalCount: 3 })).toMatch(/not billed monthly/);
+    expect(linkedPriceProblem('starter', { ...ok, tier: 'growth' })).toMatch(/sells the Growth price, not Starter/);
   });
 });

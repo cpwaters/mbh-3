@@ -107,44 +107,42 @@ In /app/admin → Billing, paste the seven payment links (three shipper plans,
 the three Driver plans and Dual Operator Unlimited) and the portal link
 the script printed, along with the monthly prices to display. Save, leaving "Enforce plans" off.
 
-## 4a. Let the back office change prices
+## 4a. Let the back office read prices from Stripe
 
-Give the server a Stripe key so the drain can make new prices for you:
-GitHub → the repo → Settings → Secrets and variables → Actions → New
-repository secret, named `STRIPE_SECRET_KEY`. Then re-run the `ci` workflow.
+Prices are set **in Stripe only**, never from the app. The back office shows
+each plan's price as Stripe has it: once a payment link is saved, the drain
+reads what that link sells and shows "£… / month, from Stripe" beside it. The
+same figure appears on the shippers' and drivers' Billing page.
 
-Best is a **restricted key** (Developers → API keys → Create restricted key)
-with **Write** on Prices, Payment Links and Customer portal, and **Read** on
-Products. The standard secret key also works. Use the test key in test mode
-and replace it with a live one when you go live.
+For that, give the server a Stripe key: GitHub → the repo → Settings →
+Secrets and variables → Actions → New repository secret, named
+`STRIPE_SECRET_KEY`. Then re-run the `ci` workflow.
 
-Without it, a price change in the back office fails and says the server has
-no Stripe key. Nothing else needs it.
+A **restricted key** with **Read** on Payment Links and Prices is all it
+needs (Developers → API keys → Create restricted key). Use the test key in
+test mode and replace it with a live one when you go live. Without it, each
+plan's row says the server has no Stripe key, and no prices are shown.
 
 ### Changing a price
 
-In /app/admin → Billing, type the new monthly price beside the plan and press
-**Change**. Within about a minute the row says "Changed to £…" and the plan's
-payment link is filled in with a new one. Behind the scenes the drain:
+1. In Stripe, make the new monthly price on the plan's product and tag it as
+   the plan, as step 0 describes (`ADOPT_PRICES=growth=price_…
+   pnpm stripe:provision` does both the tag and a payment link for it).
+2. In /app/admin → Billing, paste the plan's new payment link and save, or,
+   if the plan's existing link now sells the new price, press **Refresh prices
+   from Stripe**.
+3. Within about a minute the row shows the new price from Stripe.
 
-- makes a new monthly price in Stripe and moves the plan's lookup key to it;
-- makes a payment link for it and switches off the plan's old links;
-- lets the customer portal switch to the new price;
-- archives the old price.
+Anyone already subscribed keeps paying the price they signed up at: Stripe
+never moves an existing subscription by itself. Their plan is still
+recognised from the old price's `mbh_tier` tag.
 
-New subscribers pay the new price. **Anyone already subscribed keeps paying
-the price they signed up at**: Stripe never moves an existing subscription by
-itself, and their plan is still recognised from the old price's
-`mbh_tier` tag. Moving existing subscribers to a new price is a separate job
-(they need notice first).
-
-If Stripe refuses, the row says why in red and you can try again.
-
-Change prices here, not in the Stripe dashboard. Editing a price in the
-dashboard makes a new price without the plan's lookup key. If that happens,
-press **Change** for the plan here: it finds the plan by its product, makes a
-tagged price, and switches off the hand-made price and its link. Anyone who
-subscribed at the hand-made price keeps paying it and keeps their plan.
+A row says in red when a link can't be used, and why:
+- it's switched off;
+- it takes a one-off payment;
+- it isn't monthly, or isn't in pounds;
+- it sells another plan's price;
+- its price isn't tagged with a plan, so a subscriber would get no plan.
 
 ## 5. Prove it end to end (test mode)
 

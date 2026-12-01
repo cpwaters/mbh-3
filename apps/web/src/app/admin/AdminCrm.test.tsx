@@ -86,6 +86,7 @@ const activity: AdminActivity[] = [
 
 // What the server says about each plan's last price change; tests set it.
 let planPrices: Record<string, unknown> = {};
+let billingLinks: Record<string, string> = {};
 
 vi.mock('../../lib/reader', () => ({
   getReader: () => ({
@@ -95,7 +96,12 @@ vi.mock('../../lib/reader', () => ({
     adminLoads: async () => loads,
     adminJobs: async () => jobs,
     adminActivity: async () => activity,
-    billingConfig: async () => ({ enforced: false, paymentLinks: {}, portalUrl: '', monthlyPricePence: { growth: 12900 } }),
+    billingConfig: async () => ({
+      enforced: false,
+      paymentLinks: billingLinks,
+      portalUrl: '',
+      monthlyPricePence: { growth: 12900 },
+    }),
     planPrices: async () => planPrices,
     featureFlags: async () => ({ ratings: false, dualOperator: false }),
   }),
@@ -287,37 +293,45 @@ describe('Billing (founder)', () => {
         paymentLinks: { starter: '', growth: 'https://buy.stripe.com/test_g', fleet: '' },
       },
     });
-    // Prices change through setPlanPrice, not with the settings.
+    // No prices sent: each is read from Stripe, from its link.
     expect(dispatched()[0]?.payload).not.toHaveProperty('monthlyPricePence');
   });
 
-  it('changes a plan price through the server, and says while it is going through to Stripe', async () => {
-    const user = userEvent.setup();
-    planPrices = {};
+  it('shows each plan’s price as read from Stripe, read-only, and says when a link cannot be used', async () => {
+    planPrices = {
+      growth: {
+        link: 'https://buy.stripe.com/test_growth',
+        status: 'done',
+        pence: 12900,
+        requestedAt: '2026-12-01T12:00:00.000Z',
+        finishedAt: '2026-12-01T12:01:00.000Z',
+      },
+      fleet: {
+        link: 'https://buy.stripe.com/test_fleet',
+        status: 'failed',
+        requestedAt: '2026-12-01T12:00:00.000Z',
+        lastError: 'That link takes a one-off payment, not a monthly subscription.',
+      },
+    };
+    billingLinks = { growth: 'https://buy.stripe.com/test_growth', fleet: 'https://buy.stripe.com/test_fleet' };
     renderAt('/admin/billing');
-    const growth = await screen.findByRole('textbox', { name: 'Growth new monthly price' });
-    expect(growth).toHaveAttribute('placeholder', '129.00');
-
-    await user.type(growth, '0.50');
-    expect(screen.getByText(/between £1 and £10,000/)).toBeInTheDocument();
-    await user.clear(growth);
-    await user.type(growth, '99');
-    planPrices = { growth: { pence: 9900, status: 'pending', requestedAt: '2026-11-27T12:00:00.000Z' } };
-    const growthRow = growth.closest('div.space-y-1') as HTMLElement;
-    await user.click(within(growthRow).getByRole('button', { name: 'Change' }));
-
-    await waitFor(() => expect(dispatched()).toHaveLength(1));
-    expect(dispatched()[0]).toMatchObject({ type: 'setPlanPrice', payload: { tier: 'growth', pence: 9900 } });
-    expect(await screen.findByText('Changing to £99.00 at Stripe…')).toBeInTheDocument();
+    expect(await screen.findByText('£129.00')).toBeInTheDocument();
+    expect(screen.getByText(/one-off payment, not a monthly subscription/)).toBeInTheDocument();
+    // No way to set a price in the app.
+    expect(screen.queryByRole('textbox', { name: /monthly price/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+    planPrices = {};
+    billingLinks = {};
   });
 
-  it('shows why Stripe refused a price change', async () => {
-    planPrices = {
-      growth: { pence: 9900, status: 'failed', requestedAt: '2026-11-27T12:00:00.000Z', lastError: 'The server has no Stripe key yet' },
-    };
+  it('asks the server to read every price from Stripe again', async () => {
+    const user = userEvent.setup();
+    billingLinks = { growth: 'https://buy.stripe.com/test_growth' };
     renderAt('/admin/billing');
-    expect(await screen.findByText(/Not changed to £99.00: The server has no Stripe key yet/)).toBeInTheDocument();
-    planPrices = {};
+    await user.click(await screen.findByRole('button', { name: 'Refresh prices from Stripe' }));
+    await waitFor(() => expect(dispatched()).toHaveLength(1));
+    expect(dispatched()[0]).toMatchObject({ type: 'refreshPlanPrices', payload: {} });
+    billingLinks = {};
   });
 
   it('lists every company with its plan, drivers included', async () => {

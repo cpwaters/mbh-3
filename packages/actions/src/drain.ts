@@ -1,5 +1,7 @@
 import {
   buildInvoiceNumber,
+  linkedPriceProblem,
+  normalizeTier,
   canTransitionJob,
   canTransitionLoad,
   invoiceDueDate,
@@ -173,7 +175,8 @@ function processTask(deps: DrainDeps, taskPath: string, type: OutboxTaskType): P
   if (type === 'sendInvoiceEmail') return processSendInvoiceEmail(deps, taskPath);
   if (type === 'sendTestInvoiceEmail') return processSendTestInvoiceEmail(deps, taskPath);
   if (type === 'closeJob') return processCloseJob(deps, taskPath);
-  if (type === 'syncPlanPrice') return processSyncPlanPrice(deps, taskPath);
+  if (type === 'readPlanPrice') return processReadPlanPrice(deps, taskPath);
+  if (type === 'syncPlanPrice') return retireSyncPlanPrice(deps, taskPath);
   if (type === 'checkVehicle') return processCheckVehicle(deps, taskPath);
   return processEnrichLoadRoute(deps, taskPath);
 }
@@ -801,10 +804,11 @@ async function recordJobClosed(deps: DrainDeps, taskPath: string, job: Job): Pro
   });
 }
 
-// A plan price change: make the new price and payment link at Stripe
-// (StripePlanCatalog), then record the link and price on the billing settings
-// and mark the change done — in one transaction, as a system action.
-async function processSyncPlanPrice(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
+// What a plan's payment link sells, read from Stripe (StripePlanCatalog) and
+// recorded as the plan's price: on the billing settings, which shippers and
+// drivers see, and on its price check, which the back office shows. Prices
+// are set in Stripe only; this only looks.
+async function processReadPlanPrice(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
   const claim = await deps.store.runTransaction(async (tx) => {
     const task = (await tx.get(taskPath)) as (OutboxTask & Record<string, unknown>) | null;
     if (task === null || task.status !== 'pending') return null; // lost the race
@@ -818,11 +822,11 @@ async function processSyncPlanPrice(deps: DrainDeps, taskPath: string): Promise<
 
   if (claim === null) return 'skipped';
   const attempts = claim.task.attempts + 1;
-  const tier = claim.task.tier as PlanTier | undefined;
-  const pence = claim.task.pence;
+  const tier = normalizeTier(claim.task.tier);
+  const link = claim.task.link;
 
-  if (tier === undefined || pence === undefined) {
-    await settle(deps, taskPath, 'failed', 'no plan or price on the task');
+  if (tier === null || link === undefined || link === '') {
+    await settle(deps, taskPath, 'failed', 'no plan or link on the task');
     return 'failed';
   }
   if (deps.planCatalog === null) {
@@ -830,14 +834,19 @@ async function processSyncPlanPrice(deps: DrainDeps, taskPath: string): Promise<
       deps,
       taskPath,
       'failed',
-      'The server has no Stripe key yet (STRIPE_SECRET_KEY), so prices cannot be changed from here. See docs/runbooks/billing.md.'
+      'The server has no Stripe key yet (STRIPE_SECRET_KEY), so it cannot read prices from Stripe. See docs/runbooks/billing.md.'
     );
     return 'failed';
   }
 
   try {
-    const { priceId, paymentLink } = await deps.planCatalog.setMonthlyPrice(tier, pence);
-    await recordPlanPriceSynced(deps, taskPath, tier, pence, priceId, paymentLink);
+    const price = await deps.planCatalog.priceForPaymentLink(link);
+    const problem = linkedPriceProblem(tier, price);
+    if (problem !== null) {
+      await settle(deps, taskPath, 'failed', problem);
+      return 'failed';
+    }
+    await recordPlanPriceRead(deps, taskPath, tier, link, price.pence, price.priceId);
     return 'priced';
   } catch (error) {
     const recoverable = (error as { recoverable?: boolean }).recoverable !== false;
@@ -851,13 +860,13 @@ async function processSyncPlanPrice(deps: DrainDeps, taskPath: string): Promise<
   }
 }
 
-async function recordPlanPriceSynced(
+async function recordPlanPriceRead(
   deps: DrainDeps,
   taskPath: string,
   tier: PlanTier,
+  link: string,
   pence: number,
-  priceId: string,
-  paymentLink: string
+  priceId: string
 ): Promise<void> {
   await deps.store.runTransaction(async (tx) => {
     const task = await tx.get(taskPath);
@@ -868,35 +877,48 @@ async function recordPlanPriceSynced(
     } | null;
     const prices = ((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {};
 
-    // The billing settings: whatever else is there, plus this plan's new link
-    // and price. A settings doc that does not exist yet starts not enforced.
-    tx.write({
-      kind: 'set',
-      path: billingConfigDoc(),
-      data: {
-        enforced: false,
-        portalUrl: '',
-        ...(config ?? {}),
-        paymentLinks: { ...(config?.paymentLinks ?? {}), [tier]: paymentLink },
-        monthlyPricePence: { ...(config?.monthlyPricePence ?? {}), [tier]: pence },
-        updatedAt: deps.now(),
-      },
-    });
-    const entry = prices[tier];
-    // A newer change asked for meanwhile stays pending; its own task follows.
-    if (entry === undefined || entry.pence === pence) {
+    // Only if the link is still the plan's: one swapped for another meanwhile
+    // has its own read queued, and this answer is about the old one.
+    const current = config?.paymentLinks?.[tier] === link && prices[tier]?.link === link;
+    if (current) {
+      tx.write({
+        kind: 'update',
+        path: billingConfigDoc(),
+        data: { monthlyPricePence: { ...(config?.monthlyPricePence ?? {}), [tier]: pence } },
+      });
       tx.write({
         kind: 'set',
         path: planPricesDoc(),
         data: {
           ...prices,
-          [tier]: { pence, status: 'done', requestedAt: entry?.requestedAt ?? deps.now(), finishedAt: deps.now(), priceId, paymentLink },
+          [tier]: {
+            link,
+            status: 'done',
+            requestedAt: prices[tier]?.requestedAt ?? deps.now(),
+            finishedAt: deps.now(),
+            pence,
+            priceId,
+          },
         },
       });
     }
     tx.write({ kind: 'update', path: taskPath, data: { status: 'done' } });
-    tx.write(systemAuditOp(deps, 'syncPlanPrice', { tier, pence, priceId, paymentLink }));
+    tx.write(systemAuditOp(deps, 'readPlanPrice', { tier, pence, priceId, ...(current ? {} : { superseded: true }) }));
   });
+}
+
+// A price change queued before prices moved to Stripe only. It is not made:
+// closed as failed, saying why, so it shows in Activity rather than vanishing.
+async function retireSyncPlanPrice(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
+  const claimed = await deps.store.runTransaction(async (tx) => {
+    const task = (await tx.get(taskPath)) as OutboxTask | null;
+    if (task === null || task.status !== 'pending') return false;
+    tx.write({ kind: 'update', path: taskPath, data: { status: 'claimed', claimedAt: deps.now(), attempts: task.attempts + 1 } });
+    return true;
+  });
+  if (!claimed) return 'skipped';
+  await settle(deps, taskPath, 'failed', 'Prices are changed in Stripe now, not from the app, so this change was not made.');
+  return 'failed';
 }
 
 // A vehicle checked against DVLA's register (queued by addVehicle,
@@ -991,10 +1013,10 @@ async function settle(
     const task = await tx.get(taskPath);
     if (task === null || task.status !== 'claimed') return;
     const type = task.type as OutboxTaskType;
-    // Reads before writes. A failed price change is also marked failed on
-    // platformConfig/planPrices, so the back office says it did not happen.
+    // Reads before writes. A price read that failed is also marked failed on
+    // platformConfig/planPrices, so the back office says why.
     const prices =
-      status === 'failed' && type === 'syncPlanPrice'
+      status === 'failed' && type === 'readPlanPrice'
         ? (((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {})
         : null;
     tx.write({ kind: 'update', path: taskPath, data: { status, lastError } });
@@ -1002,8 +1024,8 @@ async function settle(
       const detail =
         type === 'sendInvoiceEmail' || type === 'closeJob'
           ? { jobId: task.jobId, lastError }
-          : type === 'syncPlanPrice'
-            ? { tier: task.tier, pence: task.pence, lastError }
+          : type === 'readPlanPrice' || type === 'syncPlanPrice'
+            ? { tier: task.tier, lastError }
             : type === 'checkVehicle'
               ? { tenantId: task.tenantId, vehicleId: task.vehicleId, lastError }
             : type === 'sendTestInvoiceEmail'
@@ -1012,7 +1034,7 @@ async function settle(
       tx.write(systemAuditOp(deps, `${type}.failed`, detail));
       const tier = task.tier as PlanTier | undefined;
       const entry = prices !== null && tier !== undefined ? prices[tier] : undefined;
-      if (prices !== null && tier !== undefined && entry?.status === 'pending' && entry.pence === task.pence) {
+      if (prices !== null && tier !== undefined && entry?.status === 'checking' && entry.link === task.link) {
         tx.write({
           kind: 'set',
           path: planPricesDoc(),

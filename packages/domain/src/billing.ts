@@ -410,27 +410,51 @@ export interface BillingConfig {
   updatedAt?: string;
 }
 
-// A price change the founder made in the back office, carried out against
-// Stripe by the drain (never in their request). One entry per plan, keeping
-// the latest change: platformConfig/planPrices.
-export type PlanPriceChangeStatus = 'pending' | 'done' | 'failed';
+// What Stripe says each plan's payment link sells. Prices are set in Stripe
+// only, never in the app: when the founder saves a new link, or asks for a
+// refresh, the drain reads the link's price from Stripe (never in their
+// request) and records it here and as the plan's monthlyPricePence. One entry
+// per plan: platformConfig/planPrices.
+export type PlanPriceCheckStatus = 'checking' | 'done' | 'failed';
 
-export interface PlanPriceChange {
-  pence: number;
-  status: PlanPriceChangeStatus;
+export interface PlanPriceCheck {
+  link: string; // the payment link that was read
+  status: PlanPriceCheckStatus;
   requestedAt: string;
   finishedAt?: string;
-  lastError?: string;
-  priceId?: string; // the Stripe price now sold for this plan
-  paymentLink?: string; // and the link that sells it
+  pence?: number; // what the link sells, per month
+  priceId?: string; // the Stripe price behind it
+  lastError?: string; // why it could not be used
 }
 
-export type PlanPrices = Partial<Record<PlanTier, PlanPriceChange>>;
+export type PlanPrices = Partial<Record<PlanTier, PlanPriceCheck>>;
 
-// Bounds on a price set from the back office: at least £1, at most £10,000 a
-// month — enough room for any real plan, and a guard against a typo in pence.
-export const MIN_PLAN_PRICE_PENCE = 100;
-export const MAX_PLAN_PRICE_PENCE = 1_000_000;
+// The price behind a payment link, as Stripe describes it.
+export interface LinkedPrice {
+  priceId: string;
+  pence: number;
+  currency: string;
+  interval: string | null; // 'month' for a monthly subscription; null for a one-off
+  intervalCount: number;
+  // The plan the price is tagged with (lookup key, else metadata.mbh_tier):
+  // how the webhook knows which plan a subscriber is on.
+  tier: PlanTier | null;
+  linkActive: boolean;
+}
+
+// Why a link's price cannot be a plan's, in the founder's terms; null when it
+// can. The checks the webhook and the Billing page depend on.
+export function linkedPriceProblem(tier: PlanTier, price: LinkedPrice): string | null {
+  if (!price.linkActive) return 'That payment link is switched off in Stripe.';
+  if (price.interval === null) return 'That link takes a one-off payment, not a monthly subscription.';
+  if (price.interval !== 'month' || price.intervalCount !== 1) return 'That link is not billed monthly.';
+  if (price.currency !== 'gbp') return `That link charges in ${price.currency.toUpperCase()}, not pounds.`;
+  if (price.tier === null) {
+    return `That link's price is not tagged with a plan, so a subscriber would get no plan. Tag it as ${PLAN_LABELS[tier]} (docs/runbooks/billing.md).`;
+  }
+  if (price.tier !== tier) return `That link sells the ${PLAN_LABELS[price.tier]} price, not ${PLAN_LABELS[tier]}.`;
+  return null;
+}
 
 export const DEFAULT_BILLING_CONFIG: BillingConfig = {
   enforced: false,

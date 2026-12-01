@@ -177,3 +177,15 @@ Driver plan offered). With it on:
   company could still switch to another plan there; the Billing page never
   offers one.
 
+## Addendum (December 2026): prices are set in Stripe, not the app
+
+The founder briefly had the back office change a plan's price, by having the
+drain make a new Stripe price and payment link, then asked for it to go:
+**prices are changed in Stripe only.** The app keeps the payment links the
+founder pastes, and reads from Stripe what each one sells. That is done by
+the drain, never in a request: the readPlanPrice task, through a read-only
+PlanCatalog. The result is shown read-only in the back office and as the
+display price on the Billing page. A link that can't be a plan's is refused,
+with the reason shown: switched off, one-off, not monthly, not GBP, untagged,
+or another plan's. The server's Stripe key now needs read access only.
+
