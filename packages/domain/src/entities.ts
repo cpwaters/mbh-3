@@ -124,6 +124,17 @@ export interface Load {
 // append-only object both parties can read, where evidence and status live.
 export type JobStatus = 'accepted' | 'collected' | 'in_transit' | 'delivered' | 'closed';
 
+// Who has a load and how to reach them: the carrier company, its contact
+// (from the carrier owner's Company Contact, else the owner's own name and
+// email) and the driver who accepted it. Taken at acceptance.
+export interface JobCarrierContact {
+  companyName: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  driverName?: string;
+}
+
 export interface Job {
   jobId: string;
   loadId: string;
@@ -157,6 +168,12 @@ export interface Job {
   // and re-decided whenever the founder flips one of them while the job is
   // active. Absent (older jobs) means allowed.
   trackingAllowed?: boolean;
+  // Shown to the shipper on the load and emailed to it (notifyLoadAccepted).
+  // Absent on jobs accepted before it was recorded.
+  carrierContact?: JobCarrierContact;
+  // Set by the drain once that email has gone: where, and when.
+  carrierDetailsEmailedTo?: string;
+  carrierDetailsEmailedAt?: string;
   // Set when the job transitions to `delivered` — the timestamp earnings are
   // bucketed by. Absent until then.
   deliveredAt?: string;

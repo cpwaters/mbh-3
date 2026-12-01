@@ -880,8 +880,10 @@ back office, and the scripts refuse `sk_test_`/`rk_test_` keys
 
 ## Load accepted email to the shipper (built)
 
-When a carrier accepts a load, `acceptLoad` queues a `notifyLoadAccepted`
-outbox task in the same batch as the job. The drain's
+When a carrier accepts a load, `acceptLoad` records who has it on the job
+(`Job.carrierContact`, read by `readCarrierContact` in
+packages/actions/src/carrier-contact.ts). It also queues a
+`notifyLoadAccepted` outbox task in the same batch. The drain's
 `processNotifyLoadAccepted` emails the shipper company's owner (else an
 active dispatcher), the same address the invoice goes to. The email gives:
 - the carrier's company;
@@ -893,7 +895,15 @@ active dispatcher), the same address the invoice goes to. The email gives:
 `Mailer.sendLoadAccepted` sends it through Nodemailer; the wording is in
 `packages/domain/src/load-accepted.ts`. A shipper with no email fails the
 task. SMTP errors retry up to `MAX_OUTBOX_ATTEMPTS`. A sent email writes a
-system audit entry, `notifyLoadAccepted`.
+system audit entry, `notifyLoadAccepted`, and stamps the job with
+`carrierDetailsEmailedTo`/`At`. If the driver hands the load back before the
+email goes, the job is gone and nothing is sent.
+
+**On the shipper's load.** All Loads shows a Carrier section on an accepted
+load: company, contact (phone and email are links), driver, and "These
+details were emailed to …". `loadsForShipper` now reads all the shipper's
+jobs (one per load), not only delivered ones. Jobs accepted before this have
+no `carrierContact`, so they show no section.
 
 ## DVLA vehicle checks, phase 1a (built; switched off)
 

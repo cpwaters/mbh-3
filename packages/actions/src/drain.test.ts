@@ -587,6 +587,11 @@ describe('runDrainOnce — notifyLoadAccepted', () => {
 
     const [task] = await acceptedNoticeTasks(harness);
     expect(task?.data).toMatchObject({ status: 'done', tenantId: 'shipper-1', jobId });
+    // Stamped on the job, so the shipper's load shows it went.
+    expect(await harness.store.getDoc(`jobs/${jobId}`)).toMatchObject({
+      carrierDetailsEmailedTo: 'billing@acme.test',
+      carrierDetailsEmailedAt: '2026-08-01T10:00:00.000Z',
+    });
     const audits = await harness.store.query({
       collection: 'audit',
       filters: [{ field: 'action', op: '==', value: 'notifyLoadAccepted' }],
@@ -618,6 +623,23 @@ describe('runDrainOnce — notifyLoadAccepted', () => {
     expect(mailer.sentLoadAccepted).toHaveLength(0);
     const [task] = await acceptedNoticeTasks(harness);
     expect(task?.data).toMatchObject({ status: 'failed', lastError: 'no email on file for the shipper' });
+  });
+
+  it('sends nothing when the load was handed back before the email went', async () => {
+    const harness = await makeHarness();
+    await seedShipperBillingProfile(harness);
+    const jobId = await acceptedJob(harness);
+    await harness.run('driver-1', {
+      type: 'relistJob',
+      payload: { carrierTenantId: 'carrier-1', jobId },
+      requestId: 'r-relist',
+    });
+
+    const mailer = new InMemoryMailer();
+    expect(await runDrainOnce(drainDeps(harness, { mailer }))).toMatchObject({ notified: 0, failed: 0 });
+    expect(mailer.sentLoadAccepted).toHaveLength(0);
+    const [task] = await acceptedNoticeTasks(harness);
+    expect(task?.data).toMatchObject({ status: 'done' });
   });
 
   it('retries a recoverable mailer failure, then sends on the next run', async () => {

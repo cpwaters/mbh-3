@@ -17,6 +17,7 @@ import {
   ACTIVE_JOB_STATUSES,
   isCompletedJobStatus,
   type Address,
+  type JobCarrierContact,
   type JobStatus,
   type Listing,
   type Load,
@@ -133,6 +134,8 @@ interface JobDoc {
   deliveredAt?: string;
   trackingAllowed?: boolean;
   adrRequired?: boolean;
+  carrierContact?: JobCarrierContact;
+  carrierDetailsEmailedTo?: string;
 }
 
 // A long job's trail is bounded so one read cannot balloon: 500 points is
@@ -322,20 +325,18 @@ export class FirestoreReader
 
   async loadsForShipper(shipperTenantId: string): Promise<ShipperLoad[]> {
     // Rules authorize this list via the `tenantId == the member's tenant` match.
-    const [snap, stuckJobsSnap] = await Promise.all([
+    const [snap, jobsSnap] = await Promise.all([
       getDocs(query(collection(this.db, loadsCollection()), where('tenantId', '==', shipperTenantId))),
-      // Jobs stuck at 'delivered' with no closeJob task to move them on —
-      // authorized by the same `shipperTenantId` field match as the driver-
-      // home query (see firestore.rules's comment on /jobs/{jobId}).
-      getDocs(
-        query(
-          collection(this.db, jobsCollection()),
-          where('shipperTenantId', '==', shipperTenantId),
-          where('status', '==', 'delivered')
-        )
-      ),
+      // The shipper's jobs — authorized by the same `shipperTenantId` field
+      // match as the driver-home query (see firestore.rules's comment on
+      // /jobs/{jobId}). A load has at most one: handing it back deletes it.
+      getDocs(query(collection(this.db, jobsCollection()), where('shipperTenantId', '==', shipperTenantId))),
     ]);
-    const stuckLoadIds = new Set(stuckJobsSnap.docs.map((d) => (d.data() as { loadId: string }).loadId));
+    const jobByLoad = new Map(jobsSnap.docs.map((d) => [(d.data() as JobDoc).loadId, d.data() as JobDoc]));
+    // Jobs stuck at 'delivered' with no closeJob task to move them on.
+    const stuckLoadIds = new Set(
+      [...jobByLoad.values()].filter((job) => job.status === 'delivered').map((job) => job.loadId)
+    );
     return snap.docs
       .map((d) => d.data() as Load)
       .map((load) => ({
@@ -364,6 +365,8 @@ export class FirestoreReader
         deliveryTime: load.postingDetails?.deliveryTime ?? '',
         status: load.status,
         fuelHold: load.fuelHold ?? null,
+        carrier: jobByLoad.get(load.loadId)?.carrierContact ?? null,
+        carrierEmailedTo: jobByLoad.get(load.loadId)?.carrierDetailsEmailedTo ?? null,
       }))
       .sort((a, b) => (a.loadId < b.loadId ? 1 : -1));
   }

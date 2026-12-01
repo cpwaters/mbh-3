@@ -71,6 +71,7 @@ import type {
 } from '@mbh/provider-interfaces';
 import { samplePhotoPng, sampleSignaturePng } from './sample-pod-images.js';
 import { runFuelSync, type FuelSyncOutcome } from './fuel-sync.js';
+import { readCarrierContact } from './carrier-contact.js';
 
 // The scheduled drain's logic, pure of the vendor SDKs and the clock so it
 // runs against the in-memory providers in CI and against Firestore + the real
@@ -423,8 +424,13 @@ async function processNotifyLoadAccepted(deps: DrainDeps, taskPath: string): Pro
   const attempts = claim.task.attempts + 1;
 
   if (claim.job === null) {
-    await settle(deps, taskPath, 'failed', 'job not found');
-    return 'failed';
+    // The driver handed the load back before this went: nothing to tell.
+    await deps.store.runTransaction(async (tx) => {
+      const task = await tx.get(taskPath);
+      if (task === null || task.status !== 'claimed') return;
+      tx.write({ kind: 'update', path: taskPath, data: { status: 'done', lastError: 'job handed back before sending' } });
+    });
+    return 'skipped';
   }
   const job = claim.job as unknown as Job;
 
@@ -438,7 +444,16 @@ async function processNotifyLoadAccepted(deps: DrainDeps, taskPath: string): Pro
     await deps.store.runTransaction(async (tx) => {
       const task = await tx.get(taskPath);
       if (task === null || task.status !== 'claimed') return; // already settled elsewhere
+      // The job is gone if the driver handed the load back meanwhile.
+      const current = await tx.get(jobDoc(job.jobId));
       tx.write({ kind: 'update', path: taskPath, data: { status: 'done' } });
+      if (current !== null) {
+        tx.write({
+          kind: 'update',
+          path: jobDoc(job.jobId),
+          data: { carrierDetailsEmailedTo: notice.recipientEmail, carrierDetailsEmailedAt: deps.now() },
+        });
+      }
       tx.write(
         systemAuditOp(deps, 'notifyLoadAccepted', {
           jobId: job.jobId,
@@ -460,33 +475,24 @@ async function processNotifyLoadAccepted(deps: DrainDeps, taskPath: string): Pro
   }
 }
 
-function nonBlank(s: string | undefined): string | undefined {
-  const t = s?.trim();
-  return t === undefined || t === '' ? undefined : t;
-}
-
 async function buildLoadAcceptedNotice(deps: DrainDeps, job: Job): Promise<LoadAcceptedNotice | null> {
-  const [shipperTenant, carrierTenant, shipperOwner, carrierOwner, driver, load] = await Promise.all([
+  const [shipperTenant, shipperOwner, load, carrier] = await Promise.all([
     deps.store.getDoc(tenantDoc(job.shipperTenantId)),
-    deps.store.getDoc(tenantDoc(job.carrierTenantId)),
     resolveOwnerProfile(deps, job.shipperTenantId),
-    resolveOwnerProfile(deps, job.carrierTenantId),
-    deps.store.getDoc(userProfileDoc(job.driverActorId)),
     deps.store.getDoc(loadDoc(job.loadId)),
+    // Taken at acceptance; read afresh only for a job that predates that.
+    job.carrierContact ??
+      readCarrierContact(
+        { get: (path) => deps.store.getDoc(path), query: (spec) => deps.store.query(spec) },
+        job.carrierTenantId,
+        job.driverActorId
+      ),
   ]);
 
-  const recipientEmail = nonBlank(shipperOwner?.email);
-  if (recipientEmail === undefined) return null;
-
-  // The carrier's company contact, falling back to its owner's own name and
-  // email when the company contact has not been filled in.
-  const contact = carrierOwner?.companyContact;
-  const contactName = nonBlank(contact?.name) ?? nonBlank(carrierOwner?.displayName);
-  const contactPhone = nonBlank(contact?.phone);
-  const contactEmail = nonBlank(contact?.email) ?? nonBlank(carrierOwner?.email);
-  const driverName = nonBlank((driver as unknown as UserProfile | null)?.displayName);
-  const pickupBy = nonBlank((load as unknown as Load | null)?.pickupBy);
-  const deliverBy = nonBlank((load as unknown as Load | null)?.deliverBy);
+  const recipientEmail = shipperOwner?.email?.trim();
+  if (recipientEmail === undefined || recipientEmail === '') return null;
+  const pickupBy = (load as unknown as Load | null)?.pickupBy;
+  const deliverBy = (load as unknown as Load | null)?.deliverBy;
 
   return {
     jobId: job.jobId,
@@ -497,11 +503,11 @@ async function buildLoadAcceptedNotice(deps: DrainDeps, job: Job): Promise<LoadA
     ...(pickupBy ? { pickupBy } : {}),
     ...(deliverBy ? { deliverBy } : {}),
     priceGbpPence: job.priceGbpPence,
-    carrierCompanyName: (carrierTenant as unknown as Tenant | null)?.name ?? 'Carrier',
-    ...(contactName ? { contactName } : {}),
-    ...(contactPhone ? { contactPhone } : {}),
-    ...(contactEmail ? { contactEmail } : {}),
-    ...(driverName ? { driverName } : {}),
+    carrierCompanyName: carrier.companyName,
+    ...(carrier.contactName ? { contactName: carrier.contactName } : {}),
+    ...(carrier.phone ? { contactPhone: carrier.phone } : {}),
+    ...(carrier.email ? { contactEmail: carrier.email } : {}),
+    ...(carrier.driverName ? { driverName: carrier.driverName } : {}),
   };
 }
 

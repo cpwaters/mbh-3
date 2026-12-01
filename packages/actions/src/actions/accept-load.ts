@@ -33,6 +33,7 @@ import { requireMember } from '../require-member.js';
 import { requireTenantCapability } from '../require-capability.js';
 import { requireAcceptPlan } from '../require-plan.js';
 import { zodParse } from '../parse.js';
+import { readCarrierContact } from '../carrier-contact.js';
 
 // Carriers accept loads. Roles allowed to accept.
 const ACCEPT_ROLES: readonly Role[] = ['owner', 'driver'];
@@ -101,6 +102,10 @@ export const acceptLoadHandler: ActionHandler<AcceptLoadPayload, AcceptLoadResul
       });
     }
 
+    // Who has the load and how to reach them: shown to the shipper on the
+    // load and emailed to it. Read now, with the rest, before any write.
+    const carrierContact = await readCarrierContact(tx, payload.carrierTenantId, ctx.actorId);
+
     const jobId = ctx.newId('job');
     const job: Job = {
       jobId,
@@ -126,6 +131,7 @@ export const acceptLoadHandler: ActionHandler<AcceptLoadPayload, AcceptLoadResul
       // Decided now from all three parties' switches; the founder's controls
       // re-decide it if one is flipped while the job is under way.
       trackingAllowed: isTrackingAllowed({ shipper, carrier, driver }),
+      carrierContact,
     };
     const eventId = ctx.newId('evt');
     const event: JobEvent = {

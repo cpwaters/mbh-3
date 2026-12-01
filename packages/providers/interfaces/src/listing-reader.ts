@@ -1,4 +1,4 @@
-import type { Address, LoadFuelHold, LoadStatus, Listing, ProfileContact } from '@mbh/domain';
+import type { Address, JobCarrierContact, LoadFuelHold, LoadStatus, Listing, ProfileContact } from '@mbh/domain';
 
 // Carriers browse the public listing projection. A listing exists only while
 // its load is available (postLoad writes it, acceptLoad removes it), so
@@ -51,6 +51,12 @@ export interface ShipperLoad {
   // Taken off the board by the server because its price is below the diesel
   // for the run (see Load.fuelHold); null otherwise.
   fuelHold: LoadFuelHold | null;
+  // Who has the load and how to reach them, once a carrier has accepted it
+  // (Job.carrierContact). Null while it is on offer, or for a job accepted
+  // before this was recorded.
+  carrier: JobCarrierContact | null;
+  // Where the drain emailed those details, once it has.
+  carrierEmailedTo: string | null;
 }
 
 export interface ShipperLoadReader {
