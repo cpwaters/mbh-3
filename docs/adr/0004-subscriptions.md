@@ -197,3 +197,14 @@ link (`isStripeTestModeUrl`), and `stripe:check` and `stripe:provision`
 refuse a test key (`isStripeLiveKey`). The runbook proves billing end to end
 with one real Driver New payment, refunded afterwards.
 
+## Addendum (December 2026): no plan tags needed
+
+Prices made by hand in the Stripe Dashboard carry no plan tag, which left
+the webhook unable to tell a subscriber's plan, and the back office refused
+them. Instead, the founder's link says it: a price read from a plan's row is
+remembered as that plan's in `platformConfig/pricePlans` (never removed, so
+older prices keep their subscribers' plans). The webhook falls back to that
+register when a price has no tag. Fill links from Stripe matches an untagged
+price by its product's name. Tags still win when present, and a price tagged
+as another plan is still refused.
+

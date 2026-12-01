@@ -849,6 +849,14 @@ What is left:
   marks the check `done`, unless the link was swapped meanwhile.
 - **Refresh.** `refreshPlanPrices` (founder) re-reads every link, for a price
   changed in Stripe behind an unchanged link.
+- **Untagged prices.** A price made by hand in the Dashboard, with no plan
+  tag, is accepted for the row its link was pasted into. Every price read
+  as a plan's is remembered in `platformConfig/pricePlans` (priceId to plan,
+  never removed). The webhook's subscription events carry `priceId`, and
+  `recordBillingEvent` falls back to that register when the price has no
+  tag, so subscribers keep their plan after the link moves on.
+  `tierFromProductName` lets Fill links match an untagged price by its
+  product's name.
 - **Fill links from Stripe.** `importPlanLinks` (founder) queues an
   `importPlanLinks` task. The drain lists every switched-on live link
   (`PlanCatalog.planLinks`), and `choosePlanLinks` picks one per plan: usable

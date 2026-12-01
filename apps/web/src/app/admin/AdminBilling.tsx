@@ -110,7 +110,7 @@ function LinkImportStatus({ linkImport, error }: { linkImport: LinkImport | null
       Filled {found.length} link{found.length === 1 ? '' : 's'} from Stripe
       {linkImport.finishedAt !== undefined ? ` on ${formatDay(linkImport.finishedAt)}` : ''}.
       {missing.length > 0 &&
-        ` No usable live link for ${missing.map((t) => PLAN_LABELS[t]).join(', ')}: each needs a monthly price in pounds, tagged with its plan.`}
+        ` No live link found for ${missing.map((t) => PLAN_LABELS[t]).join(', ')}: paste those by hand, or name each one's product after its plan in Stripe (e.g. "Growth") and try again.`}
     </p>
   );
 }

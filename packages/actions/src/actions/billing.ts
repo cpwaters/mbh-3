@@ -15,6 +15,7 @@ import {
   type BillingEvent,
   type OutboxTask,
   type LinkImport,
+  type PricePlans,
   type PlanPrices,
   type PlanTier,
   type SubscriptionStatus,
@@ -26,6 +27,7 @@ import {
   billingCustomerDoc,
   featureFlagsDoc,
   linkImportDoc,
+  pricePlansDoc,
   outboxTaskDoc,
   planPricesDoc,
   tenantDoc,
@@ -65,6 +67,7 @@ const billingEventSchema: z.ZodType<BillingEvent> = z.discriminatedUnion('kind',
     subscriptionId: z.string().min(1),
     status,
     tier: tier.nullable(),
+    priceId: z.string().nullable().optional(),
     currentPeriodEnd: z.string().nullable(),
     cancelAtPeriodEnd: z.boolean(),
   }),
@@ -116,6 +119,13 @@ export const recordBillingEventHandler: ActionHandler<BillingEvent, RecordBillin
     requireSystem(ctx);
 
     const customerPath = billingCustomerDoc(event.customerId);
+    // A price with no plan tag: the plan is whichever the app has known that
+    // price as (recorded when the founder's link for the plan was read).
+    const known =
+      event.kind === 'subscriptionChanged' && event.tier === null && event.priceId != null
+        ? (((await tx.get(pricePlansDoc())) as PricePlans | null)?.[event.priceId] ?? null)
+        : null;
+    const eventTier = event.kind === 'subscriptionChanged' ? (event.tier ?? known) : null;
     const existing = ((await tx.get(customerPath)) as unknown as BillingCustomer | null) ?? {
       customerId: event.customerId,
     };
@@ -130,7 +140,7 @@ export const recordBillingEventHandler: ActionHandler<BillingEvent, RecordBillin
       next = {
         ...next,
         subscriptionId: event.subscriptionId,
-        tier: event.tier,
+        tier: eventTier,
         status: event.status,
         currentPeriodEnd: event.currentPeriodEnd,
         cancelAtPeriodEnd: event.cancelAtPeriodEnd,
@@ -166,7 +176,9 @@ export const recordBillingEventHandler: ActionHandler<BillingEvent, RecordBillin
         customerId: event.customerId,
         applied,
         ...(tenant !== null && tenantId !== null ? { tenantId, companyName: tenant.name } : {}),
-        ...(event.kind === 'subscriptionChanged' ? { tier: event.tier, status: event.status } : {}),
+        ...(event.kind === 'subscriptionChanged'
+          ? { tier: eventTier, status: event.status, ...(known !== null ? { tierFrom: 'pricePlans' } : {}) }
+          : {}),
       },
     };
   },

@@ -183,6 +183,12 @@ export function planPricesDoc(): string {
   return `${PLATFORM_CONFIG_COLLECTION}/planPrices`;
 }
 
+// Every Stripe price the app has known as a plan's (priceId -> plan), for a
+// subscription whose price carries no plan tag. Written only by the drain.
+export function pricePlansDoc(): string {
+  return `${PLATFORM_CONFIG_COLLECTION}/pricePlans`;
+}
+
 // Where the last "fill links from Stripe" stands. Written only by
 // importPlanLinks and the drain.
 export function linkImportDoc(): string {

@@ -347,7 +347,7 @@ describe('Billing (founder)', () => {
     linkImport = { status: 'done', requestedAt: '2026-12-01T12:00:00.000Z', finishedAt: '2026-12-01T12:01:00.000Z', found: ['starter', 'growth'], missing: ['fleet'] };
     renderAt('/admin/billing');
     expect(await screen.findByText(/Filled 2 links from Stripe/)).toBeInTheDocument();
-    expect(screen.getByText(/No usable live link for Fleet/)).toBeInTheDocument();
+    expect(screen.getByText(/No live link found for Fleet: paste those by hand/)).toBeInTheDocument();
     linkImport = null;
   });
 

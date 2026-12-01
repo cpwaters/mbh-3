@@ -74,7 +74,8 @@ export class StripePlanCatalog implements PlanCatalog {
 
   private async priceOf(link: Obj): Promise<LinkedPrice> {
     const items = (await this.stripe(`/v1/payment_links/${String(link.id)}/line_items?limit=10`, { method: 'GET' })) as List;
-    const price = items.data[0]?.price as Obj | undefined;
+    const item = items.data[0];
+    const price = item?.price as Obj | undefined;
     if (price === undefined || typeof price !== 'object') {
       throw new PlanCatalogError('That payment link sells nothing Stripe can describe.', false);
     }
@@ -88,6 +89,8 @@ export class StripePlanCatalog implements PlanCatalog {
       intervalCount: recurring?.interval_count ?? 1,
       tier: tierFromLookupKey(price.lookup_key as string | null | undefined) ?? normalizeTier(meta.mbh_tier),
       linkActive: link.active !== false,
+      // A line item's description is its product's name.
+      ...(typeof item?.description === 'string' ? { productName: item.description } : {}),
     };
   }
 

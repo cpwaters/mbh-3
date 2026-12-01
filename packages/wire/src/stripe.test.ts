@@ -83,7 +83,7 @@ describe('parseStripeEvent', () => {
         items: { data: [{ price: { id: 'price_old', lookup_key: null, metadata: { mbh_tier: 'fleet' } } }] },
       })
     );
-    expect(outcome).toMatchObject({ ok: true, event: { tier: 'fleet' } });
+    expect(outcome).toMatchObject({ ok: true, event: { tier: 'fleet', priceId: 'price_old' } });
   });
 
   it('acknowledges events it does not act on', () => {

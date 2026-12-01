@@ -8,9 +8,11 @@ import { stripeFetch, type StripeFetch } from './provision.js';
 //   STRIPE_SECRET_KEY=sk_live_… pnpm stripe:check
 //
 // What the backend needs from Stripe, and so what this checks:
-//   1. One monthly GBP price per plan, tagged with that plan's lookup key
-//      (mbh_<plan>_monthly). The webhook reads the plan from the key; a
-//      subscription to an untagged price gives the company no plan at all.
+//   1. One monthly GBP price per plan. Tagged with the plan's lookup key
+//      (mbh_<plan>_monthly), the webhook reads the plan from it; untagged
+//      (made by hand in the Dashboard) is fine too once its payment link is
+//      pasted into the plan's row in Admin → Billing, which records the price
+//      as the plan's.
 //   2. An active payment link per plan selling that price. A link selling a
 //      one-off price makes a payment, not a subscription — the webhook
 //      ignores it.
@@ -86,9 +88,9 @@ export async function audit(stripe: StripeFetch, siteUrl: string, mode: 'live' |
   for (const price of prices) {
     if (tierFromLookupKey(price.lookup_key as string | null) !== null) continue;
     if (price.recurring == null) continue; // one-off prices are reported only if a link sells them
-    problem(
-      `Untagged subscription price: ${describePrice(price)}. The backend cannot tell which plan it is, so a ` +
-        'subscriber would get no plan. Use the tagged one instead, or archive it.'
+    note(
+      `Untagged subscription price: ${describePrice(price)}. Fine once its payment link is in a plan's row in ` +
+        'Admin → Billing (that records which plan it is); a subscriber to it otherwise gets no plan.'
     );
   }
 
@@ -111,7 +113,10 @@ export async function audit(stripe: StripeFetch, siteUrl: string, mode: 'live' |
     }
     const tier = tierFromLookupKey(price.lookup_key as string | null);
     if (tier === null) {
-      problem(`Payment link ${url} sells an untagged price, ${describePrice(price)} — subscribers would get no plan.`);
+      note(
+        `Payment link ${url} sells an untagged price, ${describePrice(price)}: paste it into its plan's row in ` +
+          'Admin → Billing, or use "Fill links from Stripe" if its product is named after the plan.'
+      );
       continue;
     }
     if (paymentLinks[tier] !== undefined) {
