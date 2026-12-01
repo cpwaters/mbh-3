@@ -157,7 +157,6 @@ describe('the drain reading a price', () => {
       [{ interval: null }, /one-off payment/],
       [{ currency: 'eur' }, /EUR, not pounds/],
       [{ tier: 'fleet' }, /sells the Fleet price, not Growth/],
-      [{ tier: null }, /not tagged with a plan/],
       [{ linkActive: false }, /switched off in Stripe/],
     ];
     for (const [extra, reason] of cases) {
@@ -299,6 +298,43 @@ describe('importPlanLinks — fill links from Stripe', () => {
       lastError: expect.stringMatching(/no Stripe key/),
     });
     await expectAppError(h.run('ship-owner', { type: 'importPlanLinks', payload: {}, requestId: 'r-3' }), 'forbidden');
+  });
+});
+
+describe('a price made by hand in the Stripe Dashboard, with no plan tag', () => {
+  it('is accepted for the plan whose row its link was pasted into, and remembered as that plan’s', async () => {
+    const h = await makeHarness();
+    const catalog = new InMemoryPlanCatalog().setLink(GROWTH_LINK, growthPrice({ tier: null, priceId: 'price_hand' }));
+    await saveLinks(h, { growth: GROWTH_LINK });
+    await runDrainOnce(drainDeps(h, catalog));
+    expect(await h.store.getDoc('platformConfig/planPrices')).toMatchObject({ growth: { status: 'done', pence: 12_900 } });
+    expect(await h.store.getDoc('platformConfig/pricePlans')).toEqual({ price_hand: 'growth' });
+  });
+
+  it('keeps every price it has known as the plan’s, after the plan’s link has moved on', async () => {
+    const h = await makeHarness();
+    const catalog = new InMemoryPlanCatalog()
+      .setLink(GROWTH_LINK, growthPrice({ tier: null, priceId: 'price_hand' }))
+      .setLink('https://buy.stripe.com/growth_2', growthPrice({ tier: null, priceId: 'price_hand_2', pence: 13_900 }));
+    await saveLinks(h, { growth: GROWTH_LINK });
+    await runDrainOnce(drainDeps(h, catalog));
+    await saveLinks(h, { growth: 'https://buy.stripe.com/growth_2' });
+    await runDrainOnce(drainDeps(h, catalog));
+    expect(await h.store.getDoc('platformConfig/pricePlans')).toEqual({ price_hand: 'growth', price_hand_2: 'growth' });
+  });
+
+  it('is found by “Fill links from Stripe” when its product is named after the plan', async () => {
+    const h = await makeHarness();
+    const catalog = new InMemoryPlanCatalog()
+      .setLink('https://buy.stripe.com/g', growthPrice({ tier: null, priceId: 'price_g', productName: 'MyBackHaul Growth' }))
+      .setLink('https://buy.stripe.com/dp', growthPrice({ tier: null, priceId: 'price_dp', pence: 2_499, productName: 'Driver Pro' }))
+      .setLink('https://buy.stripe.com/x', growthPrice({ tier: null, priceId: 'price_x', productName: 'Something else' }));
+    await h.run(founder, { type: 'importPlanLinks', payload: {}, requestId: 'r-import' });
+    await runDrainOnce(drainDeps(h, catalog));
+    expect(await h.store.getDoc('platformConfig/billing')).toMatchObject({
+      paymentLinks: { growth: 'https://buy.stripe.com/g', driver_pro: 'https://buy.stripe.com/dp' },
+    });
+    expect(await h.store.getDoc('platformConfig/pricePlans')).toEqual({ price_g: 'growth', price_dp: 'driver_pro' });
   });
 });
 

@@ -135,8 +135,10 @@ plan's row says the server has no Stripe key, and no prices are shown.
 Rather than copying each link by hand, press **Fill links from Stripe** in
 Admin → Billing. Within about a minute the server goes through your live
 payment links and fills in each plan's, with its price. For each plan it
-picks a switched-on link selling a monthly pounds price tagged with that
-plan, preferring one `stripe:provision` made, then the newest. Plans it
+picks a switched-on link selling a monthly pounds price that is that plan's:
+by its tag (as `stripe:provision` makes them) or, for one made by hand, by
+its product being named after the plan ("Growth" or "MyBackHaul Growth"). It
+prefers one `stripe:provision` made, then the newest. Plans it
 finds no such link for keep what they had, and the page names them. The
 customer portal link is not filled in: paste that by hand. Press **Save
 billing settings** afterwards only if you change anything else.
@@ -159,8 +161,13 @@ A row says in red when a link can't be used, and why:
 - it's switched off;
 - it takes a one-off payment;
 - it isn't monthly, or isn't in pounds;
-- it sells another plan's price;
-- its price isn't tagged with a plan, so a subscriber would get no plan.
+- it sells a price tagged as another plan.
+
+A price made by hand in the Stripe Dashboard, with no plan tag, is fine: pasting
+its link into a plan's row tells the app which plan it is. The app remembers
+every price it has read as each plan's (`platformConfig/pricePlans`), so a
+subscriber to that price gets the plan, even after you move the plan on to a
+new link.
 
 ## 5. Prove it end to end
 

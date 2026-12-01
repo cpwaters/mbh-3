@@ -124,6 +124,7 @@ export function parseStripeEvent(json: unknown): StripeEventOutcome {
         // A deleted subscription is over whatever its last status said.
         status: type === 'customer.subscription.deleted' ? 'canceled' : status,
         tier: tierFromPrice(item?.price),
+        priceId: item?.price.id ?? null,
         currentPeriodEnd: periodEnd === null ? null : toIso(periodEnd),
         cancelAtPeriodEnd: s.cancel_at_period_end,
       },

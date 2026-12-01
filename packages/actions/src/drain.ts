@@ -21,6 +21,7 @@ import {
   type OutboxTask,
   type OutboxTaskType,
   type PlanPrices,
+  type PricePlans,
   type DvlaVehicleCheck,
   type Vehicle,
   compactRegistration,
@@ -51,6 +52,7 @@ import {
   outboxCollection,
   planPricesDoc,
   linkImportDoc,
+  pricePlansDoc,
   vehicleDoc,
   tenantDoc,
   userProfileDoc,
@@ -880,11 +882,17 @@ async function recordPlanPriceRead(
       monthlyPricePence?: Record<string, number>;
     } | null;
     const prices = ((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {};
+    const pricePlans = ((await tx.get(pricePlansDoc())) as PricePlans | null) ?? {};
 
     // Only if the link is still the plan's: one swapped for another meanwhile
     // has its own read queued, and this answer is about the old one.
     const current = config?.paymentLinks?.[tier] === link && prices[tier]?.link === link;
     if (current) {
+      // Remember the price as this plan's for good, so a subscription to it
+      // names the plan even though the price carries no tag.
+      if (pricePlans[priceId] !== tier) {
+        tx.write({ kind: 'set', path: pricePlansDoc(), data: { ...pricePlans, [priceId]: tier } });
+      }
       tx.write({
         kind: 'update',
         path: billingConfigDoc(),
@@ -956,6 +964,8 @@ async function processImportPlanLinks(deps: DrainDeps, taskPath: string): Promis
     const config = (await tx.get(billingConfigDoc())) as Record<string, unknown> | null;
     const prices = ((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {};
     const lookup = await tx.get(linkImportDoc());
+    const pricePlans = ((await tx.get(pricePlansDoc())) as PricePlans | null) ?? {};
+    const nextPricePlans: PricePlans = { ...pricePlans };
     const paymentLinks = { ...((config?.paymentLinks as Record<string, string> | undefined) ?? {}) };
     const monthlyPricePence = { ...((config?.monthlyPricePence as Record<string, number> | undefined) ?? {}) };
     const nextPrices: PlanPrices = { ...prices };
@@ -964,6 +974,7 @@ async function processImportPlanLinks(deps: DrainDeps, taskPath: string): Promis
       if (pick === undefined) continue;
       paymentLinks[tier] = pick.url;
       monthlyPricePence[tier] = pick.price.pence;
+      nextPricePlans[pick.price.priceId] = tier;
       nextPrices[tier] = {
         link: pick.url,
         status: 'done',
@@ -986,6 +997,7 @@ async function processImportPlanLinks(deps: DrainDeps, taskPath: string): Promis
       },
     });
     tx.write({ kind: 'set', path: planPricesDoc(), data: { ...nextPrices } as Record<string, unknown> });
+    tx.write({ kind: 'set', path: pricePlansDoc(), data: { ...nextPricePlans } });
     tx.write({
       kind: 'set',
       path: linkImportDoc(),

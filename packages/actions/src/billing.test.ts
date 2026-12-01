@@ -170,6 +170,23 @@ describe('the billing webhook route', () => {
   });
 });
 
+describe('a subscription to a price with no plan tag', () => {
+  it('gets the plan the app knows that price as, from the founder’s links', async () => {
+    const { store, webhook } = await makeApi();
+    await store.runBatch([{ kind: 'create', path: 'platformConfig/pricePlans', data: { price_hand: 'driver_pro' } }]);
+    await webhook(checkout());
+    await webhook(subscription({ tier: null, priceId: 'price_hand' }));
+    expect(await store.getDoc('tenants/shipper-1')).toMatchObject({ billing: { tier: 'driver_pro', status: 'active' } });
+  });
+
+  it('gets no plan when the app has never known the price either', async () => {
+    const { store, webhook } = await makeApi();
+    await webhook(checkout());
+    await webhook(subscription({ tier: null, priceId: 'price_unknown' }));
+    expect((await store.getDoc('tenants/shipper-1'))?.billing).toMatchObject({ tier: null });
+  });
+});
+
 describe('recordBillingEvent is the system’s alone', () => {
   it('refuses it through POST /api/dispatch — even from the founder', async () => {
     const { deps, store } = await makeApi();

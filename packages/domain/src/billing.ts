@@ -440,7 +440,26 @@ export interface LinkedPrice {
   // how the webhook knows which plan a subscriber is on.
   tier: PlanTier | null;
   linkActive: boolean;
+  // The product's name, as the link's line item shows it ("Growth",
+  // "MyBackHaul Growth"): how an untagged price is matched to a plan when
+  // links are filled in from Stripe.
+  productName?: string;
 }
+
+// Which plan a price made in the Stripe Dashboard is for, from its product's
+// name: the plan's name, with or without "MyBackHaul" in front. null when the
+// name is not one.
+export function tierFromProductName(name: string | undefined): PlanTier | null {
+  if (name === undefined) return null;
+  const clean = name.trim().toLowerCase().replace(/^mybackhaul\s+/, '').replace(/\s+plan$/, '');
+  return PLAN_TIERS.find((t) => PLAN_LABELS[t].toLowerCase() === clean) ?? null;
+}
+
+// Every Stripe price the app has known as a plan's, so a subscription to it
+// names its plan even when the price carries no tag: priceId -> plan. Added
+// to whenever a plan's price is read, never taken from, so subscribers on an
+// older price keep their plan. platformConfig/pricePlans.
+export type PricePlans = Record<string, PlanTier>;
 
 // A live payment link found at Stripe, for filling the plans' links in from
 // Stripe rather than by hand.
@@ -452,13 +471,17 @@ export interface PlanLinkCandidate {
   price: LinkedPrice;
 }
 
-// Each plan's link among those found: one whose price can be the plan's
+// Each plan's link among those found: one whose price is the plan's, by its
+// tag or else its product's name (tierFromProductName), and can be used
 // (linkedPriceProblem), preferring one provisioning made for it, then the
 // newest. A plan with none is left out.
 export function choosePlanLinks(candidates: readonly PlanLinkCandidate[]): Partial<Record<PlanTier, PlanLinkCandidate>> {
   const chosen: Partial<Record<PlanTier, PlanLinkCandidate>> = {};
   for (const tier of PLAN_TIERS) {
-    const usable = candidates.filter((c) => linkedPriceProblem(tier, c.price) === null);
+    const usable = candidates.filter(
+      (c) =>
+        (c.price.tier ?? tierFromProductName(c.price.productName)) === tier && linkedPriceProblem(tier, c.price) === null
+    );
     usable.sort((a, b) => Number(b.madeFor === tier) - Number(a.madeFor === tier) || b.created - a.created);
     const best = usable[0];
     if (best !== undefined) chosen[tier] = best;
@@ -477,16 +500,16 @@ export interface LinkImport {
 }
 
 // Why a link's price cannot be a plan's, in the founder's terms; null when it
-// can. The checks the webhook and the Billing page depend on.
+// can. A price with no plan tag is fine: pasting its link into a plan's row
+// says which plan it is, and the app records that (PricePlans).
 export function linkedPriceProblem(tier: PlanTier, price: LinkedPrice): string | null {
   if (!price.linkActive) return 'That payment link is switched off in Stripe.';
   if (price.interval === null) return 'That link takes a one-off payment, not a monthly subscription.';
   if (price.interval !== 'month' || price.intervalCount !== 1) return 'That link is not billed monthly.';
   if (price.currency !== 'gbp') return `That link charges in ${price.currency.toUpperCase()}, not pounds.`;
-  if (price.tier === null) {
-    return `That link's price is not tagged with a plan, so a subscriber would get no plan. Tag it as ${PLAN_LABELS[tier]} (docs/runbooks/billing.md).`;
+  if (price.tier !== null && price.tier !== tier) {
+    return `That link sells the ${PLAN_LABELS[price.tier]} price, not ${PLAN_LABELS[tier]}.`;
   }
-  if (price.tier !== tier) return `That link sells the ${PLAN_LABELS[price.tier]} price, not ${PLAN_LABELS[tier]}.`;
   return null;
 }
 
@@ -548,9 +571,11 @@ export type BillingEvent =
       customerId: string;
       subscriptionId: string;
       status: SubscriptionStatus;
-      // null when the price carries no lookup key we know — recorded, but
-      // entitles to nothing.
+      // From the price's own tag (lookup key or metadata.mbh_tier); null when
+      // it has none, and then the plan is looked up by priceId in the app's
+      // own register of plan prices (platformConfig/pricePlans).
       tier: PlanTier | null;
+      priceId?: string | null | undefined;
       currentPeriodEnd: string | null;
       cancelAtPeriodEnd: boolean;
     };

@@ -18,6 +18,7 @@ import {
   freePlanExpiry,
   linkedPriceProblem,
   choosePlanLinks,
+  tierFromProductName,
   isStripeLiveKey,
   isStripeTestModeUrl,
   companyKind,
@@ -308,6 +309,8 @@ describe('whether a payment link’s price can be a plan’s', () => {
     expect(linkedPriceProblem('starter', { ...ok, interval: 'year' })).toMatch(/not billed monthly/);
     expect(linkedPriceProblem('starter', { ...ok, intervalCount: 3 })).toMatch(/not billed monthly/);
     expect(linkedPriceProblem('starter', { ...ok, tier: 'growth' })).toMatch(/sells the Growth price, not Starter/);
+    // No tag is fine: the row it is pasted into says which plan it is.
+    expect(linkedPriceProblem('starter', { ...ok, tier: null })).toBeNull();
   });
 });
 
@@ -347,6 +350,17 @@ describe('choosing each plan’s link from those found at Stripe', () => {
     expect(chosen.starter?.url).toBe('https://buy.stripe.com/new');
     expect(chosen.growth?.url).toBe('https://buy.stripe.com/ours');
     expect(chosen.fleet).toBeUndefined();
+  });
+});
+
+describe('a plan from a product’s name', () => {
+  it('matches the plan’s name, with or without MyBackHaul in front, and nothing else', () => {
+    expect(tierFromProductName('Growth')).toBe('growth');
+    expect(tierFromProductName('MyBackHaul Driver Fleet')).toBe('driver_fleet');
+    expect(tierFromProductName('  dual operator unlimited ')).toBe('dual_operator');
+    expect(tierFromProductName('Fleet plan')).toBe('fleet');
+    expect(tierFromProductName('Growth Plus')).toBeNull();
+    expect(tierFromProductName(undefined)).toBeNull();
   });
 });
 
