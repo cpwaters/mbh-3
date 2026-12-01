@@ -11,12 +11,22 @@ import {
   type JobEvent,
   type JobStatus,
   type Load,
+  type OutboxTask,
   type LoadStatus,
   type Role,
   type Tenant,
   type UserProfile,
 } from '@mbh/domain';
-import { jobDoc, jobEventDoc, jobsCollection, listingDoc, loadDoc, tenantDoc, userProfileDoc } from '@mbh/paths';
+import {
+  jobDoc,
+  jobEventDoc,
+  jobsCollection,
+  listingDoc,
+  loadDoc,
+  outboxTaskDoc,
+  tenantDoc,
+  userProfileDoc,
+} from '@mbh/paths';
 import type { DocData } from '@mbh/provider-interfaces';
 import type { ActionHandler } from '../context.js';
 import { requireMember } from '../require-member.js';
@@ -127,11 +137,25 @@ export const acceptLoadHandler: ActionHandler<AcceptLoadPayload, AcceptLoadResul
       source: 'member',
     };
 
+    // Tell the shipper who has its load and how to reach them. Queued in the
+    // same batch as the acceptance; the drain sends it (never this request).
+    const notifyTaskId = ctx.newId('task');
+    const notifyTask: OutboxTask = {
+      taskId: notifyTaskId,
+      type: 'notifyLoadAccepted',
+      status: 'pending',
+      tenantId: load.tenantId,
+      jobId,
+      attempts: 0,
+      createdAt: ctx.now,
+    };
+
     tx.write({ kind: 'update', path: loadDoc(load.loadId), data: { status: 'matched' } });
     // The load is taken — remove it from the carrier browse projection.
     tx.write({ kind: 'delete', path: listingDoc(load.loadId) });
     tx.write({ kind: 'create', path: jobDoc(jobId), data: { ...job } });
     tx.write({ kind: 'create', path: jobEventDoc(jobId, eventId), data: { ...event } });
+    tx.write({ kind: 'create', path: outboxTaskDoc(notifyTaskId), data: { ...notifyTask } });
 
     return {
       result: { jobId },

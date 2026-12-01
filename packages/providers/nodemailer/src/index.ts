@@ -1,8 +1,9 @@
 import nodemailer from 'nodemailer';
-import type { InvoiceData } from '@mbh/domain';
+import { loadAcceptedSubject, loadAcceptedText, type InvoiceData, type LoadAcceptedNotice } from '@mbh/domain';
 import { type MailAttachment, type Mailer, MailerError } from '@mbh/provider-interfaces';
 import { invoiceHtml, invoiceText } from './invoice-html.js';
 import { invoicePdfBuffer } from './invoice-pdf.js';
+import { loadAcceptedHtml } from './load-accepted-html.js';
 
 export { invoiceHtml, invoiceText } from './invoice-html.js';
 export { invoicePdfBuffer } from './invoice-pdf.js';
@@ -17,7 +18,7 @@ export interface MailTransport {
     subject: string;
     html: string;
     text: string;
-    attachments: {
+    attachments?: {
       filename: string;
       content: Buffer;
       contentType: string;
@@ -111,6 +112,20 @@ export class NodemailerMailer implements Mailer {
     } catch (cause) {
       // SMTP failures (connection, auth, transient rejection) are worth
       // retrying — the drain's attempt cap bounds how long it keeps trying.
+      throw new MailerError(`SMTP send failed: ${String(cause)}`);
+    }
+  }
+
+  async sendLoadAccepted(notice: LoadAcceptedNotice): Promise<void> {
+    try {
+      await this.getTransport().sendMail({
+        from: this.from,
+        to: notice.recipientEmail,
+        subject: loadAcceptedSubject(notice),
+        html: loadAcceptedHtml(notice),
+        text: loadAcceptedText(notice),
+      });
+    } catch (cause) {
       throw new MailerError(`SMTP send failed: ${String(cause)}`);
     }
   }

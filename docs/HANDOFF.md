@@ -878,6 +878,23 @@ See docs/runbooks/billing.md §4a.
 back office, and the scripts refuse `sk_test_`/`rk_test_` keys
 (`isStripeTestModeUrl`, `isStripeLiveKey`).
 
+## Load accepted email to the shipper (built)
+
+When a carrier accepts a load, `acceptLoad` queues a `notifyLoadAccepted`
+outbox task in the same batch as the job. The drain's
+`processNotifyLoadAccepted` emails the shipper company's owner (else an
+active dispatcher), the same address the invoice goes to. The email gives:
+- the carrier's company;
+- its contact name, phone and email, from the carrier owner's Company
+  Contact (falling back to the owner's own name and email);
+- the driver who accepted it;
+- the load's route, dates and agreed price.
+
+`Mailer.sendLoadAccepted` sends it through Nodemailer; the wording is in
+`packages/domain/src/load-accepted.ts`. A shipper with no email fails the
+task. SMTP errors retry up to `MAX_OUTBOX_ATTEMPTS`. A sent email writes a
+system audit entry, `notifyLoadAccepted`.
+
 ## DVLA vehicle checks, phase 1a (built; switched off)
 
 ADR-0005 has the plan for all the government data checks. Built so far:

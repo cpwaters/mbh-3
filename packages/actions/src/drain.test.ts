@@ -29,13 +29,16 @@ async function seedLoad(harness: Harness): Promise<void> {
   });
 }
 
+// One counter across drain runs, so a second run in the same test never
+// reuses an id (a reused audit id would make the create fail).
+let n = 0;
+
 function drainDeps(
   harness: Harness,
   overrides: Partial<
     Pick<DrainDeps, 'geocoder' | 'routeProvider' | 'mailer' | 'objectStorage' | 'planCatalog' | 'vehicleRegistry' | 'fuelPrices'>
   > = {}
 ): DrainDeps {
-  let n = 0;
   return {
     store: harness.store,
     geocoder:
@@ -137,7 +140,7 @@ describe('runDrainOnce — enrichLoadRoute', () => {
     await runDrainOnce(drainDeps(harness));
 
     const summary = await runDrainOnce(drainDeps(harness));
-    expect(summary).toEqual({ reclaimed: 0, enriched: 0, invoiced: 0, closed: 0, priced: 0, checked: 0, retried: 0, failed: 0, skipped: 0, fuel: 'off' });
+    expect(summary).toEqual({ reclaimed: 0, enriched: 0, invoiced: 0, notified: 0, closed: 0, priced: 0, checked: 0, retried: 0, failed: 0, skipped: 0, fuel: 'off' });
   });
 
   it('fails permanently when a postcode is unknown', async () => {
@@ -236,6 +239,16 @@ async function deliveredJob(
     requestId: `deliver-${jobId}`,
   });
   return jobId;
+}
+
+// Accepting a load also queues the shipper's "load accepted" email. Tests
+// about the invoice set it aside so their counts are the invoice's alone.
+async function setAsideAcceptedNotices(harness: Harness): Promise<void> {
+  const rows = await harness.store.query({
+    collection: 'outbox',
+    filters: [{ field: 'type', op: '==', value: 'notifyLoadAccepted' }],
+  });
+  await harness.store.runBatch(rows.map((row) => ({ kind: 'update' as const, path: row.path, data: { status: 'done' } })));
 }
 
 describe('runDrainOnce — sendInvoiceEmail', () => {
@@ -348,6 +361,7 @@ describe('runDrainOnce — sendInvoiceEmail', () => {
     const harness = await makeHarness();
     // No userProfiles/ship-owner seeded — nowhere to send the invoice.
     await deliveredJob(harness);
+    await setAsideAcceptedNotices(harness);
 
     const mailer = new InMemoryMailer();
     const summary = await runDrainOnce(drainDeps(harness, { mailer }));
@@ -368,6 +382,7 @@ describe('runDrainOnce — sendInvoiceEmail', () => {
     const harness = await makeHarness();
     await seedShipperBillingProfile(harness);
     await deliveredJob(harness);
+    await setAsideAcceptedNotices(harness);
 
     const mailer = new InMemoryMailer().failOnce();
     const first = await runDrainOnce(drainDeps(harness, { mailer }));
@@ -494,11 +509,126 @@ describe('runDrainOnce — closeJob', () => {
     // No billing profile seeded — sendInvoiceEmail fails permanently — but
     // closure is a separate task, unaffected by billing configuration.
     const jobId = await deliveredJob(harness);
+    await setAsideAcceptedNotices(harness);
 
     const summary = await runDrainOnce(drainDeps(harness));
     expect(summary).toMatchObject({ closed: 1, invoiced: 0, failed: 1 });
 
     expect(await harness.store.getDoc(`jobs/${jobId}`)).toMatchObject({ status: 'closed' });
+  });
+});
+
+async function acceptedJob(harness: Harness): Promise<string> {
+  const { loadId } = (await harness.run('ship-owner', {
+    type: 'postLoad',
+    payload: validPostLoadPayload(),
+    requestId: `post-${Math.random()}`,
+  })) as { loadId: string };
+  const { jobId } = (await harness.run('driver-1', {
+    type: 'acceptLoad',
+    payload: { carrierTenantId: 'carrier-1', loadId },
+    requestId: `accept-${Math.random()}`,
+  })) as { jobId: string };
+  return jobId;
+}
+
+async function seedCarrierProfiles(harness: Harness, contact: Record<string, string> | null): Promise<void> {
+  await harness.store.runBatch([
+    {
+      kind: 'create',
+      path: 'userProfiles/car-owner',
+      data: {
+        actorId: 'car-owner',
+        email: 'owner@waters.test',
+        displayName: 'Carrier Owner',
+        ...(contact !== null ? { companyContact: contact } : {}),
+      },
+    },
+    { kind: 'create', path: 'userProfiles/driver-1', data: { actorId: 'driver-1', displayName: 'Chris Waters' } },
+  ]);
+}
+
+async function acceptedNoticeTasks(harness: Harness) {
+  return harness.store.query({
+    collection: 'outbox',
+    filters: [{ field: 'type', op: '==', value: 'notifyLoadAccepted' }],
+  });
+}
+
+describe('runDrainOnce — notifyLoadAccepted', () => {
+  it('emails the shipper the carrier\'s details once a load is accepted, and records it', async () => {
+    const harness = await makeHarness();
+    await seedShipperBillingProfile(harness);
+    await seedCarrierProfiles(harness, { name: 'Dee Waters', phone: '07700 900123', email: 'office@waters.test' });
+    const jobId = await acceptedJob(harness);
+
+    const mailer = new InMemoryMailer();
+    const summary = await runDrainOnce(drainDeps(harness, { mailer }));
+    expect(summary).toMatchObject({ notified: 1, failed: 0 });
+
+    expect(mailer.sentLoadAccepted).toEqual([
+      {
+        jobId,
+        recipientEmail: 'billing@acme.test',
+        shipperCompanyName: 'Acme',
+        origin: { town: 'Trafford', postcode: 'M17 1WS' },
+        destination: { town: 'Leith', postcode: 'EH6 6JJ' },
+        pickupBy: '2026-08-02',
+        deliverBy: '2026-08-03',
+        priceGbpPence: 68_000,
+        carrierCompanyName: 'Waters Haulage',
+        contactName: 'Dee Waters',
+        contactPhone: '07700 900123',
+        contactEmail: 'office@waters.test',
+        driverName: 'Chris Waters',
+      },
+    ]);
+    expect(mailer.sent).toHaveLength(0); // no invoice: nothing delivered yet
+
+    const [task] = await acceptedNoticeTasks(harness);
+    expect(task?.data).toMatchObject({ status: 'done', tenantId: 'shipper-1', jobId });
+    const audits = await harness.store.query({
+      collection: 'audit',
+      filters: [{ field: 'action', op: '==', value: 'notifyLoadAccepted' }],
+    });
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.data).toMatchObject({ source: 'system', jobId, recipientEmail: 'billing@acme.test' });
+  });
+
+  it('falls back to the carrier owner\'s own name and email when no company contact is set', async () => {
+    const harness = await makeHarness();
+    await seedShipperBillingProfile(harness);
+    await seedCarrierProfiles(harness, null);
+    await acceptedJob(harness);
+
+    const mailer = new InMemoryMailer();
+    await runDrainOnce(drainDeps(harness, { mailer }));
+    const notice = mailer.sentLoadAccepted[0];
+    expect(notice).toMatchObject({ contactName: 'Carrier Owner', contactEmail: 'owner@waters.test' });
+    expect(notice).not.toHaveProperty('contactPhone');
+  });
+
+  it('fails permanently when the shipper has no email on file', async () => {
+    const harness = await makeHarness();
+    await acceptedJob(harness);
+
+    const mailer = new InMemoryMailer();
+    const summary = await runDrainOnce(drainDeps(harness, { mailer }));
+    expect(summary).toMatchObject({ notified: 0, failed: 1 });
+    expect(mailer.sentLoadAccepted).toHaveLength(0);
+    const [task] = await acceptedNoticeTasks(harness);
+    expect(task?.data).toMatchObject({ status: 'failed', lastError: 'no email on file for the shipper' });
+  });
+
+  it('retries a recoverable mailer failure, then sends on the next run', async () => {
+    const harness = await makeHarness();
+    await seedShipperBillingProfile(harness);
+    await acceptedJob(harness);
+
+    const mailer = new InMemoryMailer().failOnce();
+    expect(await runDrainOnce(drainDeps(harness, { mailer }))).toMatchObject({ retried: 1, notified: 0 });
+    expect(await runDrainOnce(drainDeps(harness, { mailer }))).toMatchObject({ notified: 1 });
+    expect(mailer.sentLoadAccepted).toHaveLength(1);
   });
 });
 

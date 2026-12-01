@@ -1,4 +1,4 @@
-import type { InvoiceData } from '@mbh/domain';
+import type { InvoiceData, LoadAcceptedNotice } from '@mbh/domain';
 import { type MailAttachment, type Mailer, MailerError } from '@mbh/provider-interfaces';
 
 // Scriptable in-memory Mailer — the CI default. Records every invoice it was
@@ -9,6 +9,7 @@ export class InMemoryMailer implements Mailer {
   readonly sent: InvoiceData[] = [];
   // Index-aligned with `sent` — the attachments passed alongside each send.
   readonly sentAttachments: MailAttachment[][] = [];
+  readonly sentLoadAccepted: LoadAcceptedNotice[] = [];
   private failNext = false;
 
   failOnce(): this {
@@ -23,5 +24,13 @@ export class InMemoryMailer implements Mailer {
     }
     this.sent.push(invoice);
     this.sentAttachments.push(attachments);
+  }
+
+  async sendLoadAccepted(notice: LoadAcceptedNotice): Promise<void> {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new MailerError('scripted mailer failure');
+    }
+    this.sentLoadAccepted.push(notice);
   }
 }

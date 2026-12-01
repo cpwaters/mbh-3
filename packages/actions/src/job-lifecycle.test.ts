@@ -69,6 +69,18 @@ describe('acceptLoad denormalizes collection/delivery company names', () => {
     });
   });
 
+  it('queues the shipper\'s "load accepted" email atomically with the acceptance', async () => {
+    const h = await makeHarness();
+    const { jobId } = await acceptedJob(h);
+
+    const tasks = await h.store.query({
+      collection: 'outbox',
+      filters: [{ field: 'type', op: '==', value: 'notifyLoadAccepted' }],
+    });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.data).toMatchObject({ status: 'pending', jobId, tenantId: 'shipper-1', attempts: 0 });
+  });
+
   it('omits the names when the load carried no posting details', async () => {
     const h = await makeHarness();
     const { loadId } = (await h.run('ship-owner', {

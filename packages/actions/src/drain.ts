@@ -15,6 +15,7 @@ import {
   type Job,
   type JobEvidence,
   type JobStatus,
+  type LoadAcceptedNotice,
   type LoadRoute,
   type LoadStatus,
   type Member,
@@ -99,6 +100,7 @@ export interface DrainSummary {
   reclaimed: number; // stale claims reset to pending
   enriched: number; // route recorded
   invoiced: number; // invoice email sent
+  notified: number; // load-accepted email sent to the shipper
   closed: number; // job closed + its load freed for reuse
   priced: number; // plan price changed at Stripe
   checked: number; // vehicle checked with DVLA
@@ -118,6 +120,7 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     reclaimed: 0,
     enriched: 0,
     invoiced: 0,
+    notified: 0,
     closed: 0,
     priced: 0,
     checked: 0,
@@ -174,10 +177,11 @@ async function reclaimStale(deps: DrainDeps): Promise<number> {
   return reclaimed;
 }
 
-type ProcessOutcome = 'enriched' | 'invoiced' | 'closed' | 'priced' | 'checked' | 'retried' | 'failed' | 'skipped';
+type ProcessOutcome = 'enriched' | 'invoiced' | 'notified' | 'closed' | 'priced' | 'checked' | 'retried' | 'failed' | 'skipped';
 
 function processTask(deps: DrainDeps, taskPath: string, type: OutboxTaskType): Promise<ProcessOutcome> {
   if (type === 'sendInvoiceEmail') return processSendInvoiceEmail(deps, taskPath);
+  if (type === 'notifyLoadAccepted') return processNotifyLoadAccepted(deps, taskPath);
   if (type === 'sendTestInvoiceEmail') return processSendTestInvoiceEmail(deps, taskPath);
   if (type === 'closeJob') return processCloseJob(deps, taskPath);
   if (type === 'readPlanPrice') return processReadPlanPrice(deps, taskPath);
@@ -397,6 +401,108 @@ async function processSendInvoiceEmail(deps: DrainDeps, taskPath: string): Promi
     await settle(deps, taskPath, 'failed', message);
     return 'failed';
   }
+}
+
+// Tells the shipper a carrier has accepted its load: the carrier's company,
+// its contact (the carrier owner's profile) and the driver. Sent to the
+// shipper company's owner, the same address the invoice goes to.
+async function processNotifyLoadAccepted(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
+  const claim = await deps.store.runTransaction(async (tx) => {
+    const task = (await tx.get(taskPath)) as (OutboxTask & Record<string, unknown>) | null;
+    if (task === null || task.status !== 'pending') return null; // lost the race
+    const job = task.jobId !== undefined ? await tx.get(jobDoc(task.jobId)) : null;
+    tx.write({
+      kind: 'update',
+      path: taskPath,
+      data: { status: 'claimed', claimedAt: deps.now(), attempts: task.attempts + 1 },
+    });
+    return { task, job };
+  });
+
+  if (claim === null) return 'skipped';
+  const attempts = claim.task.attempts + 1;
+
+  if (claim.job === null) {
+    await settle(deps, taskPath, 'failed', 'job not found');
+    return 'failed';
+  }
+  const job = claim.job as unknown as Job;
+
+  try {
+    const notice = await buildLoadAcceptedNotice(deps, job);
+    if (notice === null) {
+      await settle(deps, taskPath, 'failed', 'no email on file for the shipper');
+      return 'failed';
+    }
+    await deps.mailer.sendLoadAccepted(notice);
+    await deps.store.runTransaction(async (tx) => {
+      const task = await tx.get(taskPath);
+      if (task === null || task.status !== 'claimed') return; // already settled elsewhere
+      tx.write({ kind: 'update', path: taskPath, data: { status: 'done' } });
+      tx.write(
+        systemAuditOp(deps, 'notifyLoadAccepted', {
+          jobId: job.jobId,
+          loadId: job.loadId,
+          recipientEmail: notice.recipientEmail,
+        })
+      );
+    });
+    return 'notified';
+  } catch (error) {
+    const recoverable = (error as { recoverable?: boolean }).recoverable !== false;
+    const message = error instanceof Error ? error.message : String(error);
+    if (recoverable && attempts < MAX_OUTBOX_ATTEMPTS) {
+      await settle(deps, taskPath, 'pending', message); // retried next run
+      return 'retried';
+    }
+    await settle(deps, taskPath, 'failed', message);
+    return 'failed';
+  }
+}
+
+function nonBlank(s: string | undefined): string | undefined {
+  const t = s?.trim();
+  return t === undefined || t === '' ? undefined : t;
+}
+
+async function buildLoadAcceptedNotice(deps: DrainDeps, job: Job): Promise<LoadAcceptedNotice | null> {
+  const [shipperTenant, carrierTenant, shipperOwner, carrierOwner, driver, load] = await Promise.all([
+    deps.store.getDoc(tenantDoc(job.shipperTenantId)),
+    deps.store.getDoc(tenantDoc(job.carrierTenantId)),
+    resolveOwnerProfile(deps, job.shipperTenantId),
+    resolveOwnerProfile(deps, job.carrierTenantId),
+    deps.store.getDoc(userProfileDoc(job.driverActorId)),
+    deps.store.getDoc(loadDoc(job.loadId)),
+  ]);
+
+  const recipientEmail = nonBlank(shipperOwner?.email);
+  if (recipientEmail === undefined) return null;
+
+  // The carrier's company contact, falling back to its owner's own name and
+  // email when the company contact has not been filled in.
+  const contact = carrierOwner?.companyContact;
+  const contactName = nonBlank(contact?.name) ?? nonBlank(carrierOwner?.displayName);
+  const contactPhone = nonBlank(contact?.phone);
+  const contactEmail = nonBlank(contact?.email) ?? nonBlank(carrierOwner?.email);
+  const driverName = nonBlank((driver as unknown as UserProfile | null)?.displayName);
+  const pickupBy = nonBlank((load as unknown as Load | null)?.pickupBy);
+  const deliverBy = nonBlank((load as unknown as Load | null)?.deliverBy);
+
+  return {
+    jobId: job.jobId,
+    recipientEmail,
+    shipperCompanyName: (shipperTenant as unknown as Tenant | null)?.name ?? 'Shipper',
+    origin: { town: job.origin.town, postcode: job.origin.postcode },
+    destination: { town: job.destination.town, postcode: job.destination.postcode },
+    ...(pickupBy ? { pickupBy } : {}),
+    ...(deliverBy ? { deliverBy } : {}),
+    priceGbpPence: job.priceGbpPence,
+    carrierCompanyName: (carrierTenant as unknown as Tenant | null)?.name ?? 'Carrier',
+    ...(contactName ? { contactName } : {}),
+    ...(contactPhone ? { contactPhone } : {}),
+    ...(contactEmail ? { contactEmail } : {}),
+    ...(driverName ? { driverName } : {}),
+  };
 }
 
 // Closes the loop: once a job has been delivered, mark it fully wrapped up
@@ -1131,7 +1237,7 @@ async function settle(
     tx.write({ kind: 'update', path: taskPath, data: { status, lastError } });
     if (status === 'failed') {
       const detail =
-        type === 'sendInvoiceEmail' || type === 'closeJob'
+        type === 'sendInvoiceEmail' || type === 'closeJob' || type === 'notifyLoadAccepted'
           ? { jobId: task.jobId, lastError }
           : type === 'readPlanPrice' || type === 'syncPlanPrice'
             ? { tier: task.tier, lastError }
