@@ -698,7 +698,7 @@ test('the founder sets up billing links from the back office, through dispatch',
   await page.getByRole('link', { name: 'Billing', exact: true }).click();
   await expect(page.getByText('Plans are not enforced yet.')).toBeVisible();
 
-  await page.getByRole('textbox', { name: 'Growth payment link' }).fill('https://buy.stripe.com/test_e2e_growth');
+  await page.getByRole('textbox', { name: 'Growth payment link' }).fill('https://buy.stripe.com/e2e_growth');
   await page.getByRole('button', { name: 'Save billing settings' }).click();
   // "Saved." and, once the price read is queued, "Reading from Stripe…" are
   // both status messages.

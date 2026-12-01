@@ -1,4 +1,4 @@
-import { PLAN_LABELS, PLAN_LOOKUP_KEYS, PLAN_TIERS, tierFromLookupKey, type PlanTier } from '@mbh/domain';
+import { PLAN_LABELS, PLAN_LOOKUP_KEYS, PLAN_TIERS, isStripeLiveKey, tierFromLookupKey, type PlanTier } from '@mbh/domain';
 import { stripeFetch, type StripeFetch } from './provision.js';
 
 // A READ-ONLY comparison of a Stripe account with what MyBackHaul expects —
@@ -190,8 +190,12 @@ export function formatReport(report: AuditReport): string {
 
 async function main(): Promise<void> {
   const key = process.env.STRIPE_SECRET_KEY ?? '';
-  if (!/^(sk|rk)_(test|live)_/.test(key)) {
-    console.error('Set STRIPE_SECRET_KEY in your own shell (a restricted read-only key is enough). Never paste it into a chat.');
+  if (!isStripeLiveKey(key)) {
+    console.error(
+      /^(sk|rk)_test_/.test(key)
+        ? 'That is a test-mode key. MyBackHaul uses Stripe live mode only: use your live key (sk_live_… or rk_live_…).'
+        : 'Set STRIPE_SECRET_KEY to your live key (sk_live_… or rk_live_…) in your own shell. Never paste it into a chat or a file in the repo.'
+    );
     process.exit(1);
   }
   const siteUrl = (process.env.SITE_URL ?? 'https://mybackhaul-app.web.app').replace(/\/$/, '');

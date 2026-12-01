@@ -471,6 +471,20 @@ export function isStripePortalUrl(url: string): boolean {
   return /^https:\/\/billing\.stripe\.com\/p\/login\/[A-Za-z0-9_-]+$/.test(url);
 }
 
+// MyBackHaul runs on Stripe's live mode only: mixing test and live made it
+// too easy to paste a link that takes no real money, or a key that sees none
+// of the real links. Stripe marks test-mode addresses and keys plainly.
+export function isStripeTestModeUrl(url: string): boolean {
+  return /^https:\/\/(buy\.stripe\.com|billing\.stripe\.com\/p\/login)\/test_/.test(url.trim());
+}
+
+export function isStripeLiveKey(key: string): boolean {
+  return /^(sk|rk)_live_/.test(key);
+}
+
+export const STRIPE_LIVE_MODE_ONLY =
+  'That is a test-mode link. MyBackHaul uses Stripe live mode only: copy the link with Test mode switched off.';
+
 // A payment link only knows which company is paying if we tell it: Stripe
 // carries client_reference_id through to checkout.session.completed, which is
 // how the webhook ties the new subscription to this tenant.

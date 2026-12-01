@@ -14,8 +14,8 @@ import { makeHarness, type Harness } from './test-harness.js';
 // the drain reads what the link sells and records it as the plan's price.
 
 const founder = { actorId: 'founder-1', email: FOUNDER_EMAIL };
-const GROWTH_LINK = 'https://buy.stripe.com/test_growth';
-const STARTER_LINK = 'https://buy.stripe.com/test_starter';
+const GROWTH_LINK = 'https://buy.stripe.com/growth';
+const STARTER_LINK = 'https://buy.stripe.com/starter';
 let request = 0;
 
 const growthPrice = (extra: Partial<LinkedPrice> = {}): LinkedPrice => ({
@@ -111,6 +111,26 @@ describe('saving payment links', () => {
     const h = await makeHarness();
     await expectAppError(saveLinks(h, { growth: GROWTH_LINK }, 'ship-owner'), 'forbidden');
   });
+
+  it('refuses a test-mode link or portal: MyBackHaul uses Stripe live mode only', async () => {
+    const h = await makeHarness();
+    const link = await expectAppError(saveLinks(h, { growth: 'https://buy.stripe.com/test_abc123' }), 'invalid-payload');
+    expect(link.message).toMatch(/test-mode link.*live mode only/);
+    const portal = await expectAppError(
+      h.run(founder, {
+        type: 'setBillingConfig',
+        payload: {
+          enforced: false,
+          paymentLinks: { starter: '', growth: '', fleet: '' },
+          portalUrl: 'https://billing.stripe.com/p/login/test_abc',
+        },
+        requestId: 'r-test-portal',
+      }),
+      'invalid-payload'
+    );
+    expect(portal.message).toMatch(/live mode only/);
+    expect(await h.store.getDoc('platformConfig/billing')).toBeNull();
+  });
 });
 
 describe('the drain reading a price', () => {
@@ -182,13 +202,13 @@ describe('the drain reading a price', () => {
     const h = await makeHarness();
     const catalog = new InMemoryPlanCatalog()
       .setLink(GROWTH_LINK, growthPrice())
-      .setLink('https://buy.stripe.com/test_growth_2', growthPrice({ pence: 9_900, priceId: 'price_growth_2' }));
+      .setLink('https://buy.stripe.com/growth_2', growthPrice({ pence: 9_900, priceId: 'price_growth_2' }));
     await saveLinks(h, { growth: GROWTH_LINK });
-    await saveLinks(h, { growth: 'https://buy.stripe.com/test_growth_2' });
+    await saveLinks(h, { growth: 'https://buy.stripe.com/growth_2' });
     await runDrainOnce(drainDeps(h, catalog));
     expect(await h.store.getDoc('platformConfig/billing')).toMatchObject({ monthlyPricePence: { growth: 9_900 } });
     expect(await h.store.getDoc('platformConfig/planPrices')).toMatchObject({
-      growth: { link: 'https://buy.stripe.com/test_growth_2', status: 'done', pence: 9_900 },
+      growth: { link: 'https://buy.stripe.com/growth_2', status: 'done', pence: 9_900 },
     });
   });
 

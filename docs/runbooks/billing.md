@@ -2,8 +2,15 @@
 
 Billing ships dormant. Until the steps below are done, every shipper can post
 as many loads as they like, the Billing page says that plans are not enforced
-yet, and the webhook answers 503 to everything. Do it in **test mode** first,
-then repeat with the live key.
+yet, and the webhook answers 503 to everything.
+
+**MyBackHaul uses Stripe's live mode only.** Running test and live side by
+side made it too easy to mix them up: a test link takes no real money, and a
+test key sees none of the live links. So keep the Stripe Dashboard's **Test
+mode** switched off throughout. The app holds to it: the back office refuses a
+test-mode link (`buy.stripe.com/test_…`, `billing.stripe.com/p/login/test_…`),
+and `stripe:check` and `stripe:provision` refuse a test key (`sk_test_…`,
+`rk_test_…`). Every key, link and webhook secret below is the live one.
 
 Secrets in this runbook (your Stripe secret key and the webhook signing
 secret) go only where it says: your own shell and GitHub's secret store.
@@ -73,7 +80,7 @@ These are only the starting prices. Change them later from the back office
 
 In your own terminal, from the repo root:
 
-    STRIPE_SECRET_KEY=sk_test_... pnpm stripe:provision
+    STRIPE_SECRET_KEY=sk_live_... pnpm stripe:provision
 
 This sets up the following through Stripe's API:
 - one product and one monthly price per tier, each tagged with its lookup key
@@ -119,8 +126,8 @@ Secrets and variables → Actions → New repository secret, named
 `STRIPE_SECRET_KEY`. Then re-run the `ci` workflow.
 
 A **restricted key** with **Read** on Payment Links and Prices is all it
-needs (Developers → API keys → Create restricted key). Use the test key in
-test mode and replace it with a live one when you go live. Without it, each
+needs (Developers → API keys → Create restricted key, with Test mode off: a
+live key, `rk_live_…`). Without it, each
 plan's row says the server has no Stripe key, and no prices are shown.
 
 ### Changing a price
@@ -144,16 +151,21 @@ A row says in red when a link can't be used, and why:
 - it sells another plan's price;
 - its price isn't tagged with a plan, so a subscriber would get no plan.
 
-## 5. Prove it end to end (test mode)
+## 5. Prove it end to end
 
-1. Sign in as a shipper owner, open Billing, choose a plan, and pay with
-   Stripe's test card `4242 4242 4242 4242`.
+There is no test mode, so this is one real, small payment that you then
+refund.
+
+1. Sign in as a driver (a carrier company), open Billing, choose Driver New
+   (the cheapest plan), and pay with your own card.
 2. You land back on Billing. Within a minute the plan shows as the one you
    chose, with a renewal date.
 3. In the back office, Activity shows "recordBillingEvent" from the system,
    and Billing lists the shipper on that plan.
 4. Use "Manage subscription" to switch tier, then cancel. Both show up the
    same way.
+5. In the Stripe Dashboard, refund the payment (Payments → the payment →
+   Refund).
 
 ## 6. Enforce
 
@@ -179,9 +191,3 @@ To give a pilot customer a plan without payment, open their company page →
 Plan, choose the plan and how long (7, 14 or 30 days, or no end date), then
 "Give plan free". When it runs out, the company falls back to whatever it
 pays for, or to its trial or free.
-
-## Going live
-
-Repeat steps 2–5 with `sk_live_…`. That means a new webhook endpoint in live
-mode with a new secret: replace `STRIPE_WEBHOOK_SECRET` with the live one,
-then paste the live links over the test ones.

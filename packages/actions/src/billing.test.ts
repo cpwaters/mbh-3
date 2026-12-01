@@ -186,7 +186,7 @@ describe('recordBillingEvent is the system’s alone', () => {
   });
 });
 
-async function enforce(h: Harness, links: Record<string, string> = { starter: 'https://buy.stripe.com/test_starter' }) {
+async function enforce(h: Harness, links: Record<string, string> = { starter: 'https://buy.stripe.com/starter' }) {
   await h.run(founder, {
     type: 'setBillingConfig',
     payload: {
@@ -284,10 +284,10 @@ describe('setBillingConfig', () => {
 
   it('stores only the links that were given', async () => {
     const h = await makeHarness();
-    await enforce(h, { growth: 'https://buy.stripe.com/test_growth' });
+    await enforce(h, { growth: 'https://buy.stripe.com/growth' });
     expect(await h.store.getDoc('platformConfig/billing')).toMatchObject({
       enforced: true,
-      paymentLinks: { growth: 'https://buy.stripe.com/test_growth' },
+      paymentLinks: { growth: 'https://buy.stripe.com/growth' },
     });
   });
 });

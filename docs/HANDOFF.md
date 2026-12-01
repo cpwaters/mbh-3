@@ -858,6 +858,11 @@ reads the plan with `tierFromPrice` (lookup key, then `metadata.mbh_tier`).
 Needs `STRIPE_SECRET_KEY`, read-only is enough: Payment Links and Prices.
 See docs/runbooks/billing.md §4a.
 
+**Live mode only.** Test-mode links (`buy.stripe.com/test_…`,
+`billing.stripe.com/p/login/test_…`) are refused by setBillingConfig and the
+back office, and the scripts refuse `sk_test_`/`rk_test_` keys
+(`isStripeTestModeUrl`, `isStripeLiveKey`).
+
 ## DVLA vehicle checks, phase 1a (built; switched off)
 
 ADR-0005 has the plan for all the government data checks. Built so far:

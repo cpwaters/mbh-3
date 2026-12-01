@@ -281,7 +281,7 @@ describe('Billing (founder)', () => {
     expect(screen.getByRole('button', { name: /save billing settings/i })).toBeDisabled();
 
     await user.clear(growth);
-    await user.type(growth, 'https://buy.stripe.com/test_g');
+    await user.type(growth, 'https://buy.stripe.com/g');
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: /save billing settings/i }));
 
@@ -290,7 +290,7 @@ describe('Billing (founder)', () => {
       type: 'setBillingConfig',
       payload: {
         enforced: true,
-        paymentLinks: { starter: '', growth: 'https://buy.stripe.com/test_g', fleet: '' },
+        paymentLinks: { starter: '', growth: 'https://buy.stripe.com/g', fleet: '' },
       },
     });
     // No prices sent: each is read from Stripe, from its link.
@@ -300,20 +300,20 @@ describe('Billing (founder)', () => {
   it('shows each plan’s price as read from Stripe, read-only, and says when a link cannot be used', async () => {
     planPrices = {
       growth: {
-        link: 'https://buy.stripe.com/test_growth',
+        link: 'https://buy.stripe.com/growth',
         status: 'done',
         pence: 12900,
         requestedAt: '2026-12-01T12:00:00.000Z',
         finishedAt: '2026-12-01T12:01:00.000Z',
       },
       fleet: {
-        link: 'https://buy.stripe.com/test_fleet',
+        link: 'https://buy.stripe.com/fleet',
         status: 'failed',
         requestedAt: '2026-12-01T12:00:00.000Z',
         lastError: 'That link takes a one-off payment, not a monthly subscription.',
       },
     };
-    billingLinks = { growth: 'https://buy.stripe.com/test_growth', fleet: 'https://buy.stripe.com/test_fleet' };
+    billingLinks = { growth: 'https://buy.stripe.com/growth', fleet: 'https://buy.stripe.com/fleet' };
     renderAt('/admin/billing');
     expect(await screen.findByText('£129.00')).toBeInTheDocument();
     expect(screen.getByText(/one-off payment, not a monthly subscription/)).toBeInTheDocument();
@@ -324,9 +324,18 @@ describe('Billing (founder)', () => {
     billingLinks = {};
   });
 
+  it('refuses a test-mode link as it is typed: live mode only', async () => {
+    const user = userEvent.setup();
+    renderAt('/admin/billing');
+    const growth = await screen.findByRole('textbox', { name: 'Growth payment link' });
+    await user.type(growth, 'https://buy.stripe.com/test_abc');
+    expect(screen.getByText(/Growth link is a test-mode link/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save billing settings/i })).toBeDisabled();
+  });
+
   it('asks the server to read every price from Stripe again', async () => {
     const user = userEvent.setup();
-    billingLinks = { growth: 'https://buy.stripe.com/test_growth' };
+    billingLinks = { growth: 'https://buy.stripe.com/growth' };
     renderAt('/admin/billing');
     await user.click(await screen.findByRole('button', { name: 'Refresh prices from Stripe' }));
     await waitFor(() => expect(dispatched()).toHaveLength(1));

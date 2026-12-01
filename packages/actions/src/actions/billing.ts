@@ -5,6 +5,8 @@ import {
   SUBSCRIPTION_STATUSES,
   isStripePaymentLink,
   isStripePortalUrl,
+  isStripeTestModeUrl,
+  STRIPE_LIVE_MODE_ONLY,
   companyKind,
   resolveFeatureFlags,
   PLAN_LABELS,
@@ -165,7 +167,9 @@ const httpsUrlOrEmpty = (check: (url: string) => boolean, message: string) =>
   z
     .string()
     .trim()
-    .refine((url) => url === '' || check(url), message);
+    .refine((url) => url === '' || check(url), message)
+    // Live mode only (see isStripeTestModeUrl).
+    .refine((url) => !isStripeTestModeUrl(url), STRIPE_LIVE_MODE_ONLY);
 
 const setBillingConfigSchema = z.object({
   enforced: z.boolean(),

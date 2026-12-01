@@ -14,6 +14,7 @@ import {
   trialDaysLeft,
   isStripePaymentLink,
   isStripePortalUrl,
+  isStripeTestModeUrl,
   monthStartUtc,
   type BillingConfig,
   type PlanPriceCheck,
@@ -96,6 +97,9 @@ function Switchboard({
 
   const badLink = PLAN_TIERS.find((t) => form.links[t] !== '' && !isStripePaymentLink(form.links[t].trim()));
   const badPortal = form.portalUrl !== '' && !isStripePortalUrl(form.portalUrl.trim());
+  // Live mode only: a test-mode link takes no real money.
+  const testLink = PLAN_TIERS.find((t) => isStripeTestModeUrl(form.links[t]));
+  const testPortal = isStripeTestModeUrl(form.portalUrl);
 
   async function save(): Promise<void> {
     setSaved(false);
@@ -179,6 +183,12 @@ function Switchboard({
         <p className="text-sm text-red-700">The {PLAN_LABELS[badLink]} link is not a Stripe payment link.</p>
       )}
       {badPortal && <p className="text-sm text-red-700">The portal link is not a Stripe customer portal login link.</p>}
+      {(testLink !== undefined || testPortal) && (
+        <p className="text-sm text-red-700">
+          The {testLink !== undefined ? `${PLAN_LABELS[testLink]} link` : 'portal link'} is a test-mode link. MyBackHaul
+          uses Stripe live mode only: copy it with Test mode switched off.
+        </p>
+      )}
       {error !== null && (
         <p role="alert" className="text-sm text-red-700 font-medium">
           {error}
@@ -198,7 +208,7 @@ function Switchboard({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={busy || badLink !== undefined || badPortal}
+          disabled={busy || badLink !== undefined || badPortal || testLink !== undefined || testPortal}
           onClick={() => void save()}
           className="bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-indigo-700 disabled:opacity-60"
         >

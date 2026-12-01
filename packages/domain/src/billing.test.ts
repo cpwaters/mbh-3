@@ -17,6 +17,8 @@ import {
   activeOverride,
   freePlanExpiry,
   linkedPriceProblem,
+  isStripeLiveKey,
+  isStripeTestModeUrl,
   companyKind,
   tiersFor,
   POSTING_ALLOWANCE,
@@ -307,3 +309,17 @@ describe('whether a payment link’s price can be a plan’s', () => {
     expect(linkedPriceProblem('starter', { ...ok, tier: 'growth' })).toMatch(/sells the Growth price, not Starter/);
   });
 });
+
+describe('Stripe live mode only', () => {
+  it('knows a test-mode link or portal by its address, and a live key by its prefix', () => {
+    expect(isStripeTestModeUrl('https://buy.stripe.com/test_abc123')).toBe(true);
+    expect(isStripeTestModeUrl('https://billing.stripe.com/p/login/test_abc')).toBe(true);
+    expect(isStripeTestModeUrl('https://buy.stripe.com/abc123')).toBe(false);
+    expect(isStripeTestModeUrl('https://billing.stripe.com/p/login/abc')).toBe(false);
+    expect(isStripeLiveKey('rk_live_123')).toBe(true);
+    expect(isStripeLiveKey('sk_live_123')).toBe(true);
+    expect(isStripeLiveKey('sk_test_123')).toBe(false);
+    expect(isStripeLiveKey('')).toBe(false);
+  });
+});
+

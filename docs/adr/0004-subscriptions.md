@@ -189,3 +189,11 @@ display price on the Billing page. A link that can't be a plan's is refused,
 with the reason shown: switched off, one-off, not monthly, not GBP, untagged,
 or another plan's. The server's Stripe key now needs read access only.
 
+## Addendum (December 2026): Stripe live mode only
+
+Running test and live mode side by side confused things, so MyBackHaul uses
+**live mode only**. The back office refuses a test-mode payment or portal
+link (`isStripeTestModeUrl`), and `stripe:check` and `stripe:provision`
+refuse a test key (`isStripeLiveKey`). The runbook proves billing end to end
+with one real Driver New payment, refunded afterwards.
+
