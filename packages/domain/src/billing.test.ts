@@ -17,6 +17,7 @@ import {
   activeOverride,
   freePlanExpiry,
   linkedPriceProblem,
+  choosePlanLinks,
   isStripeLiveKey,
   isStripeTestModeUrl,
   companyKind,
@@ -320,6 +321,32 @@ describe('Stripe live mode only', () => {
     expect(isStripeLiveKey('sk_live_123')).toBe(true);
     expect(isStripeLiveKey('sk_test_123')).toBe(false);
     expect(isStripeLiveKey('')).toBe(false);
+  });
+});
+
+describe('choosing each plan’s link from those found at Stripe', () => {
+  const price = (tier: 'starter' | 'growth' | null, extra = {}) => ({
+    priceId: `price_${String(tier)}`,
+    pence: 4900,
+    currency: 'gbp',
+    interval: 'month',
+    intervalCount: 1,
+    tier,
+    linkActive: true,
+    ...extra,
+  });
+  it('picks a usable link per plan, preferring one made for the plan, then the newest', () => {
+    const chosen = choosePlanLinks([
+      { url: 'https://buy.stripe.com/old', created: 1, madeFor: null, price: price('starter') },
+      { url: 'https://buy.stripe.com/new', created: 2, madeFor: null, price: price('starter') },
+      { url: 'https://buy.stripe.com/ours', created: 0, madeFor: 'growth', price: price('growth') },
+      { url: 'https://buy.stripe.com/newer', created: 9, madeFor: null, price: price('growth') },
+      { url: 'https://buy.stripe.com/untagged', created: 9, madeFor: null, price: price(null) },
+      { url: 'https://buy.stripe.com/yearly', created: 9, madeFor: null, price: price('starter', { interval: 'year' }) },
+    ]);
+    expect(chosen.starter?.url).toBe('https://buy.stripe.com/new');
+    expect(chosen.growth?.url).toBe('https://buy.stripe.com/ours');
+    expect(chosen.fleet).toBeUndefined();
   });
 });
 

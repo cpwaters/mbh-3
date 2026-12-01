@@ -130,6 +130,17 @@ needs (Developers → API keys → Create restricted key, with Test mode off: a
 live key, `rk_live_…`). Without it, each
 plan's row says the server has no Stripe key, and no prices are shown.
 
+### Filling the links in from Stripe
+
+Rather than copying each link by hand, press **Fill links from Stripe** in
+Admin → Billing. Within about a minute the server goes through your live
+payment links and fills in each plan's, with its price. For each plan it
+picks a switched-on link selling a monthly pounds price tagged with that
+plan, preferring one `stripe:provision` made, then the newest. Plans it
+finds no such link for keep what they had, and the page names them. The
+customer portal link is not filled in: paste that by hand. Press **Save
+billing settings** afterwards only if you change anything else.
+
 ### Changing a price
 
 1. In Stripe, make the new monthly price on the plan's product and tag it as

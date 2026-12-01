@@ -1,6 +1,8 @@
 import {
   buildInvoiceNumber,
+  choosePlanLinks,
   linkedPriceProblem,
+  PLAN_TIERS,
   normalizeTier,
   canTransitionJob,
   canTransitionLoad,
@@ -48,6 +50,7 @@ import {
   membersCollection,
   outboxCollection,
   planPricesDoc,
+  linkImportDoc,
   vehicleDoc,
   tenantDoc,
   userProfileDoc,
@@ -176,6 +179,7 @@ function processTask(deps: DrainDeps, taskPath: string, type: OutboxTaskType): P
   if (type === 'sendTestInvoiceEmail') return processSendTestInvoiceEmail(deps, taskPath);
   if (type === 'closeJob') return processCloseJob(deps, taskPath);
   if (type === 'readPlanPrice') return processReadPlanPrice(deps, taskPath);
+  if (type === 'importPlanLinks') return processImportPlanLinks(deps, taskPath);
   if (type === 'syncPlanPrice') return retireSyncPlanPrice(deps, taskPath);
   if (type === 'checkVehicle') return processCheckVehicle(deps, taskPath);
   return processEnrichLoadRoute(deps, taskPath);
@@ -907,6 +911,98 @@ async function recordPlanPriceRead(
   });
 }
 
+// "Fill links from Stripe": every live payment link in the account, and for
+// each plan the one that can be its link (choosePlanLinks), filled in with
+// its price, in one transaction. Plans with no usable link keep theirs.
+async function processImportPlanLinks(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
+  const claim = await deps.store.runTransaction(async (tx) => {
+    const task = (await tx.get(taskPath)) as OutboxTask | null;
+    if (task === null || task.status !== 'pending') return null;
+    tx.write({ kind: 'update', path: taskPath, data: { status: 'claimed', claimedAt: deps.now(), attempts: task.attempts + 1 } });
+    return { task };
+  });
+  if (claim === null) return 'skipped';
+  const attempts = claim.task.attempts + 1;
+
+  if (deps.planCatalog === null) {
+    await settle(
+      deps,
+      taskPath,
+      'failed',
+      'The server has no Stripe key yet (STRIPE_SECRET_KEY), so it cannot look up your links. See docs/runbooks/billing.md.'
+    );
+    return 'failed';
+  }
+
+  let chosen: ReturnType<typeof choosePlanLinks>;
+  try {
+    chosen = choosePlanLinks(await deps.planCatalog.planLinks());
+  } catch (error) {
+    const recoverable = (error as { recoverable?: boolean }).recoverable !== false;
+    const message = error instanceof Error ? error.message : String(error);
+    if (recoverable && attempts < MAX_OUTBOX_ATTEMPTS) {
+      await settle(deps, taskPath, 'pending', message);
+      return 'retried';
+    }
+    await settle(deps, taskPath, 'failed', message);
+    return 'failed';
+  }
+
+  const found = PLAN_TIERS.filter((t) => chosen[t] !== undefined);
+  const missing = PLAN_TIERS.filter((t) => chosen[t] === undefined);
+  await deps.store.runTransaction(async (tx) => {
+    const task = await tx.get(taskPath);
+    if (task === null || task.status !== 'claimed') return;
+    const config = (await tx.get(billingConfigDoc())) as Record<string, unknown> | null;
+    const prices = ((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {};
+    const lookup = await tx.get(linkImportDoc());
+    const paymentLinks = { ...((config?.paymentLinks as Record<string, string> | undefined) ?? {}) };
+    const monthlyPricePence = { ...((config?.monthlyPricePence as Record<string, number> | undefined) ?? {}) };
+    const nextPrices: PlanPrices = { ...prices };
+    for (const tier of found) {
+      const pick = chosen[tier];
+      if (pick === undefined) continue;
+      paymentLinks[tier] = pick.url;
+      monthlyPricePence[tier] = pick.price.pence;
+      nextPrices[tier] = {
+        link: pick.url,
+        status: 'done',
+        requestedAt: deps.now(),
+        finishedAt: deps.now(),
+        pence: pick.price.pence,
+        priceId: pick.price.priceId,
+      };
+    }
+    tx.write({
+      kind: 'set',
+      path: billingConfigDoc(),
+      data: {
+        enforced: false,
+        portalUrl: '',
+        ...(config ?? {}),
+        paymentLinks,
+        monthlyPricePence,
+        updatedAt: deps.now(),
+      },
+    });
+    tx.write({ kind: 'set', path: planPricesDoc(), data: { ...nextPrices } as Record<string, unknown> });
+    tx.write({
+      kind: 'set',
+      path: linkImportDoc(),
+      data: {
+        status: 'done',
+        requestedAt: (lookup?.requestedAt as string | undefined) ?? deps.now(),
+        finishedAt: deps.now(),
+        found,
+        missing,
+      },
+    });
+    tx.write({ kind: 'update', path: taskPath, data: { status: 'done' } });
+    tx.write(systemAuditOp(deps, 'importPlanLinks', { found, missing }));
+  });
+  return 'priced';
+}
+
 // A price change queued before prices moved to Stripe only. It is not made:
 // closed as failed, saying why, so it shows in Activity rather than vanishing.
 async function retireSyncPlanPrice(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
@@ -1019,6 +1115,7 @@ async function settle(
       status === 'failed' && type === 'readPlanPrice'
         ? (((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {})
         : null;
+    const linkImport = status === 'failed' && type === 'importPlanLinks' ? await tx.get(linkImportDoc()) : null;
     tx.write({ kind: 'update', path: taskPath, data: { status, lastError } });
     if (status === 'failed') {
       const detail =
@@ -1026,12 +1123,21 @@ async function settle(
           ? { jobId: task.jobId, lastError }
           : type === 'readPlanPrice' || type === 'syncPlanPrice'
             ? { tier: task.tier, lastError }
+            : type === 'importPlanLinks'
+              ? { lastError }
             : type === 'checkVehicle'
               ? { tenantId: task.tenantId, vehicleId: task.vehicleId, lastError }
             : type === 'sendTestInvoiceEmail'
               ? { recipientEmail: task.recipientEmail, lastError }
               : { loadId: task.loadId, lastError };
       tx.write(systemAuditOp(deps, `${type}.failed`, detail));
+      if (type === 'importPlanLinks') {
+        tx.write({
+          kind: 'set',
+          path: linkImportDoc(),
+          data: { status: 'failed', requestedAt: linkImport?.requestedAt ?? deps.now(), finishedAt: deps.now(), lastError },
+        });
+      }
       const tier = task.tier as PlanTier | undefined;
       const entry = prices !== null && tier !== undefined ? prices[tier] : undefined;
       if (prices !== null && tier !== undefined && entry?.status === 'checking' && entry.link === task.link) {

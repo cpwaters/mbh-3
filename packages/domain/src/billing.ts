@@ -442,6 +442,40 @@ export interface LinkedPrice {
   linkActive: boolean;
 }
 
+// A live payment link found at Stripe, for filling the plans' links in from
+// Stripe rather than by hand.
+export interface PlanLinkCandidate {
+  url: string;
+  created: number; // seconds since 1970, as Stripe gives it
+  // Made for a plan by provisioning (metadata.mbh_tier on the link itself).
+  madeFor: PlanTier | null;
+  price: LinkedPrice;
+}
+
+// Each plan's link among those found: one whose price can be the plan's
+// (linkedPriceProblem), preferring one provisioning made for it, then the
+// newest. A plan with none is left out.
+export function choosePlanLinks(candidates: readonly PlanLinkCandidate[]): Partial<Record<PlanTier, PlanLinkCandidate>> {
+  const chosen: Partial<Record<PlanTier, PlanLinkCandidate>> = {};
+  for (const tier of PLAN_TIERS) {
+    const usable = candidates.filter((c) => linkedPriceProblem(tier, c.price) === null);
+    usable.sort((a, b) => Number(b.madeFor === tier) - Number(a.madeFor === tier) || b.created - a.created);
+    const best = usable[0];
+    if (best !== undefined) chosen[tier] = best;
+  }
+  return chosen;
+}
+
+// Where the last "fill links from Stripe" stands: platformConfig/linkImport.
+export interface LinkImport {
+  status: 'looking' | 'done' | 'failed';
+  requestedAt: string;
+  finishedAt?: string;
+  found?: PlanTier[]; // plans whose link was filled in
+  missing?: PlanTier[]; // plans with no usable live link at Stripe
+  lastError?: string;
+}
+
 // Why a link's price cannot be a plan's, in the founder's terms; null when it
 // can. The checks the webhook and the Billing page depend on.
 export function linkedPriceProblem(tier: PlanTier, price: LinkedPrice): string | null {

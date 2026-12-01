@@ -1,4 +1,4 @@
-import type { LinkedPrice } from '@mbh/domain';
+import type { LinkedPrice, PlanLinkCandidate, PlanTier } from '@mbh/domain';
 import { PlanCatalogError, type PlanCatalog } from '@mbh/provider-interfaces';
 
 // Scriptable in-memory PlanCatalog — the CI default. Answers with the price
@@ -10,9 +10,24 @@ export class InMemoryPlanCatalog implements PlanCatalog {
   private readonly links = new Map<string, LinkedPrice>();
   private fail: { message: string; recoverable: boolean } | null = null;
 
-  setLink(url: string, price: LinkedPrice): this {
+  private readonly made = new Map<string, { created: number; madeFor: PlanTier | null }>();
+
+  setLink(url: string, price: LinkedPrice, made: { created?: number; madeFor?: PlanTier | null } = {}): this {
     this.links.set(url, price);
+    this.made.set(url, { created: made.created ?? this.links.size, madeFor: made.madeFor ?? null });
     return this;
+  }
+
+  async planLinks(): Promise<PlanLinkCandidate[]> {
+    this.calls.push('planLinks');
+    if (this.fail !== null) {
+      const { message, recoverable } = this.fail;
+      this.fail = null;
+      throw new PlanCatalogError(message, recoverable);
+    }
+    return [...this.links.entries()]
+      .filter(([, price]) => price.linkActive)
+      .map(([url, price]) => ({ url, price, created: this.made.get(url)?.created ?? 0, madeFor: this.made.get(url)?.madeFor ?? null }));
   }
 
   failOnce(message = 'scripted catalog failure', recoverable = true): this {

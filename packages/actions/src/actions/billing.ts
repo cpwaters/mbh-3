@@ -14,13 +14,22 @@ import {
   freePlanExpiry,
   type BillingEvent,
   type OutboxTask,
+  type LinkImport,
   type PlanPrices,
   type PlanTier,
   type SubscriptionStatus,
   type Tenant,
   type TenantBilling,
 } from '@mbh/domain';
-import { billingConfigDoc, billingCustomerDoc, featureFlagsDoc, outboxTaskDoc, planPricesDoc, tenantDoc } from '@mbh/paths';
+import {
+  billingConfigDoc,
+  billingCustomerDoc,
+  featureFlagsDoc,
+  linkImportDoc,
+  outboxTaskDoc,
+  planPricesDoc,
+  tenantDoc,
+} from '@mbh/paths';
 import type { ActionContext } from '../context.js';
 import type { DocData, TransactionContext } from '@mbh/provider-interfaces';
 import type { ActionHandler } from '../context.js';
@@ -395,5 +404,43 @@ export const refreshPlanPricesHandler: ActionHandler<RefreshPlanPricesPayload, R
     for (const tier of tiers) next[tier] = queuePriceRead(tx, ctx, tier, config?.paymentLinks?.[tier] as string);
     tx.write({ kind: 'set', path: planPricesDoc(), data: { ...next } as DocData });
     return { result: { tiers }, auditDetail: { tiers } };
+  },
+};
+
+const importPlanLinksSchema = z.object({});
+
+export type ImportPlanLinksPayload = z.infer<typeof importPlanLinksSchema>;
+
+export interface ImportPlanLinksResult extends DocData {
+  taskId: string;
+}
+
+// "Fill links from Stripe": the drain looks through the account's live
+// payment links and fills in each plan's, with its price (never here: a
+// third-party call never happens in a request). Plans it finds no usable
+// link for keep whatever they had.
+export const importPlanLinksHandler: ActionHandler<ImportPlanLinksPayload, ImportPlanLinksResult> = {
+  type: 'importPlanLinks',
+  idempotent: true,
+  parse: zodParse(importPlanLinksSchema),
+  async execute(tx, ctx) {
+    requireFounder(ctx);
+    const current = (await tx.get(linkImportDoc())) as LinkImport | null;
+    if (current?.status === 'looking') {
+      throw new AppError('conflict', 'Already looking up your links in Stripe. Give it a minute.', { recoverable: true });
+    }
+    const taskId = ctx.newId('task');
+    const task: OutboxTask = {
+      taskId,
+      type: 'importPlanLinks',
+      status: 'pending',
+      tenantId: 'platform',
+      attempts: 0,
+      createdAt: ctx.now,
+    };
+    tx.write({ kind: 'create', path: outboxTaskDoc(taskId), data: { ...task } });
+    const looking: LinkImport = { status: 'looking', requestedAt: ctx.now };
+    tx.write({ kind: 'set', path: linkImportDoc(), data: { ...looking } });
+    return { result: { taskId }, auditDetail: { taskId } };
   },
 };

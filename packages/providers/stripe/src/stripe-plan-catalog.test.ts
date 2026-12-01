@@ -18,7 +18,10 @@ const price = (id: string, extra: Obj = {}): Obj => ({
   ...extra,
 });
 
-function fakeStripe(links: { id: string; url: string; active?: boolean; price?: Obj }[], pageSize = 100) {
+function fakeStripe(
+  links: { id: string; url: string; active?: boolean; price?: Obj; created?: number; metadata?: Obj }[],
+  pageSize = 100
+) {
   const gets: string[] = [];
   let status: number | null = null;
   const stripe: StripeFetch = async (path, { method }) => {
@@ -33,7 +36,9 @@ function fakeStripe(links: { id: string; url: string; active?: boolean; price?: 
     if (path.startsWith('/v1/payment_links')) {
       const after = /starting_after=([^&]+)/.exec(path)?.[1];
       const start = after === undefined ? 0 : links.findIndex((l) => l.id === after) + 1;
-      const page = links.slice(start, start + pageSize).map((l) => ({ id: l.id, url: l.url, active: l.active ?? true }));
+      const page = links
+        .slice(start, start + pageSize)
+        .map((l) => ({ id: l.id, url: l.url, active: l.active ?? true, created: l.created ?? 0, metadata: l.metadata ?? {} }));
       return { data: page, has_more: start + pageSize < links.length };
     }
     throw new Error(`unexpected GET ${path}`);
@@ -103,3 +108,22 @@ describe('StripePlanCatalog — reading what a payment link sells', () => {
     await expect(catalog.priceForPaymentLink('https://buy.stripe.com/nope')).rejects.toMatchObject({ recoverable: false });
   });
 });
+
+describe('StripePlanCatalog — every live link, for filling the plans in', () => {
+  it('lists switched-on links with what each sells and the plan it was made for', async () => {
+    const { stripe } = fakeStripe(
+      [
+        { id: 'plink_1', url: 'https://buy.stripe.com/a', created: 5, metadata: { mbh_tier: 'starter' }, price: price('price_a', { lookup_key: 'mbh_starter_monthly' }) },
+        { id: 'plink_2', url: 'https://buy.stripe.com/b', created: 7, price: price('price_b', { metadata: { mbh_tier: 'growth' } }) },
+        { id: 'plink_3', url: 'https://buy.stripe.com/empty' },
+      ],
+      2
+    );
+    const found = await new StripePlanCatalog(stripe).planLinks();
+    expect(found).toEqual([
+      { url: 'https://buy.stripe.com/a', created: 5, madeFor: 'starter', price: expect.objectContaining({ tier: 'starter' }) },
+      { url: 'https://buy.stripe.com/b', created: 7, madeFor: null, price: expect.objectContaining({ tier: 'growth' }) },
+    ]);
+  });
+});
+

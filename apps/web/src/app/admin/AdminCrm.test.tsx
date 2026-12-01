@@ -87,6 +87,7 @@ const activity: AdminActivity[] = [
 // What the server says about each plan's last price change; tests set it.
 let planPrices: Record<string, unknown> = {};
 let billingLinks: Record<string, string> = {};
+let linkImport: Record<string, unknown> | null = null;
 
 vi.mock('../../lib/reader', () => ({
   getReader: () => ({
@@ -103,6 +104,7 @@ vi.mock('../../lib/reader', () => ({
       monthlyPricePence: { growth: 12900 },
     }),
     planPrices: async () => planPrices,
+    linkImport: async () => linkImport,
     featureFlags: async () => ({ ratings: false, dualOperator: false }),
   }),
 }));
@@ -331,6 +333,22 @@ describe('Billing (founder)', () => {
     await user.type(growth, 'https://buy.stripe.com/test_abc');
     expect(screen.getByText(/Growth link is a test-mode link/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /save billing settings/i })).toBeDisabled();
+  });
+
+  it('fills the links from Stripe through the server, and says which plans had none', async () => {
+    const user = userEvent.setup();
+    renderAt('/admin/billing');
+    await user.click(await screen.findByRole('button', { name: 'Fill links from Stripe' }));
+    await waitFor(() => expect(dispatched()).toHaveLength(1));
+    expect(dispatched()[0]).toMatchObject({ type: 'importPlanLinks', payload: {} });
+  });
+
+  it('reports what the last fill found', async () => {
+    linkImport = { status: 'done', requestedAt: '2026-12-01T12:00:00.000Z', finishedAt: '2026-12-01T12:01:00.000Z', found: ['starter', 'growth'], missing: ['fleet'] };
+    renderAt('/admin/billing');
+    expect(await screen.findByText(/Filled 2 links from Stripe/)).toBeInTheDocument();
+    expect(screen.getByText(/No usable live link for Fleet/)).toBeInTheDocument();
+    linkImport = null;
   });
 
   it('asks the server to read every price from Stripe again', async () => {

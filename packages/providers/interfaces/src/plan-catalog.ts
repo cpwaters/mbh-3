@@ -1,4 +1,4 @@
-import type { LinkedPrice } from '@mbh/domain';
+import type { LinkedPrice, PlanLinkCandidate } from '@mbh/domain';
 
 // Reads what a plan's payment link sells at the payment provider. Prices are
 // set there, never from the app; this only looks. Called only by the drain
@@ -6,6 +6,8 @@ import type { LinkedPrice } from '@mbh/domain';
 // a refresh in the back office.
 export interface PlanCatalog {
   priceForPaymentLink(url: string): Promise<LinkedPrice>;
+  // Every switched-on payment link in the account, with what it sells.
+  planLinks(): Promise<PlanLinkCandidate[]>;
 }
 
 export class PlanCatalogError extends Error {

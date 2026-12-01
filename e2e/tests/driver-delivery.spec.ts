@@ -711,6 +711,11 @@ test('the founder sets up billing links from the back office, through dispatch',
   // schedule, so it stays on its way, and there is no price to type.
   await expect(page.getByText('Reading from Stripe…')).toBeVisible();
   await expect(page.getByRole('textbox', { name: /monthly price/ })).toHaveCount(0);
+
+  // Or have the server find every plan's live link in Stripe. Queued for the
+  // drain like the price reads, so here it stays on its way.
+  await page.getByRole('button', { name: 'Fill links from Stripe' }).click();
+  await expect(page.getByText('Looking up your live payment links in Stripe…')).toBeVisible();
 });
 
 test('the back office turns away anyone who is not the founder', async ({ page }) => {

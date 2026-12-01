@@ -37,6 +37,7 @@ import {
   setBillingConfigHandler,
   setCompanyPlanHandler,
   refreshPlanPricesHandler,
+  importPlanLinksHandler,
 } from './actions/billing.js';
 
 // Every action the dispatch function can run. Adding an action means adding
@@ -73,6 +74,7 @@ const HANDLERS: readonly AnyHandler[] = [
   recordBillingEventHandler,
   setBillingConfigHandler,
   refreshPlanPricesHandler,
+  importPlanLinksHandler,
   setCompanyPlanHandler,
   recheckVehicleHandler,
   checkAllVehiclesHandler,
@@ -129,6 +131,7 @@ export const IDEMPOTENT_ACTION_TYPES: readonly string[] = [
   'recordBillingEvent',
   'setBillingConfig',
   'refreshPlanPrices',
+  'importPlanLinks',
   'recheckVehicle',
   'checkAllVehicles',
   'setCompanyPlan',

@@ -17,6 +17,7 @@ import {
   isStripeTestModeUrl,
   monthStartUtc,
   type BillingConfig,
+  type LinkImport,
   type PlanPriceCheck,
   type PlanPrices,
   type PlanTier,
@@ -78,14 +79,52 @@ function StripePrice({ check, link }: { check: PlanPriceCheck | undefined; link:
   );
 }
 
+// Where the last "Fill links from Stripe" stands.
+function LinkImportStatus({ linkImport, error }: { linkImport: LinkImport | null; error: string | null }) {
+  if (error !== null) {
+    return (
+      <p role="alert" className="text-sm text-red-700">
+        {error}
+      </p>
+    );
+  }
+  if (linkImport === null) return null;
+  if (linkImport.status === 'looking') {
+    return (
+      <p role="status" className="text-sm text-amber-700">
+        Looking up your live payment links in Stripe…
+      </p>
+    );
+  }
+  if (linkImport.status === 'failed') {
+    return (
+      <p role="alert" className="text-sm text-red-700">
+        Could not fill the links from Stripe: {linkImport.lastError ?? 'Stripe could not be read.'}
+      </p>
+    );
+  }
+  const found = linkImport.found ?? [];
+  const missing = linkImport.missing ?? [];
+  return (
+    <p className="text-sm text-gray-700">
+      Filled {found.length} link{found.length === 1 ? '' : 's'} from Stripe
+      {linkImport.finishedAt !== undefined ? ` on ${formatDay(linkImport.finishedAt)}` : ''}.
+      {missing.length > 0 &&
+        ` No usable live link for ${missing.map((t) => PLAN_LABELS[t]).join(', ')}: each needs a monthly price in pounds, tagged with its plan.`}
+    </p>
+  );
+}
+
 function Switchboard({
   config,
   planPrices,
+  linkImport,
   onSaved,
   onPricesQueued,
 }: {
   config: BillingConfig;
   planPrices: PlanPrices;
+  linkImport: LinkImport | null;
   onSaved: () => void;
   onPricesQueued: () => void;
 }) {
@@ -93,6 +132,8 @@ function Switchboard({
   const [saved, setSaved] = useState(false);
   const { run, busy, error } = useAdminAction(onSaved);
   const refresh = useAdminAction(onPricesQueued);
+  const fill = useAdminAction(onPricesQueued);
+  const looking = linkImport?.status === 'looking';
   const savedLinks = PLAN_TIERS.some((t) => (config.paymentLinks[t] ?? '') !== '');
 
   const badLink = PLAN_TIERS.find((t) => form.links[t] !== '' && !isStripePaymentLink(form.links[t].trim()));
@@ -200,6 +241,7 @@ function Switchboard({
         </p>
       )}
 
+      <LinkImportStatus linkImport={linkImport} error={fill.error} />
       {refresh.error !== null && (
         <p role="alert" className="text-sm text-red-700">
           {refresh.error}
@@ -222,6 +264,15 @@ function Switchboard({
           title="Read every plan's price from Stripe again"
         >
           {refresh.busy ? 'Asking Stripe…' : 'Refresh prices from Stripe'}
+        </button>
+        <button
+          type="button"
+          disabled={fill.busy || looking}
+          onClick={() => void fill.run('importPlanLinks', {})}
+          className="px-4 py-2 rounded-lg border border-indigo-600 text-indigo-700 font-medium hover:bg-indigo-50 disabled:opacity-50"
+          title="Find each plan's live payment link in Stripe and fill it in"
+        >
+          {fill.busy || looking ? 'Looking in Stripe…' : 'Fill links from Stripe'}
         </button>
       </div>
     </section>
@@ -338,6 +389,11 @@ export function AdminBilling() {
   const { state } = useAdminData();
   const [config, setConfig] = useState<BillingConfig | null>(null);
   const [planPrices, setPlanPrices] = useState<PlanPrices>({});
+  const [linkImport, setLinkImport] = useState<LinkImport | null>(null);
+  const wasLooking = useRef(false);
+  // Set when links were filled in from Stripe: refill the form once the
+  // reloaded settings arrive, not before.
+  const refillPending = useRef(false);
   const [version, setVersion] = useState(0);
   // Bumped when a price read finishes, to reload the settings (the plan's
   // price is written there too).
@@ -347,7 +403,8 @@ export function AdminBilling() {
   const [error, setError] = useState<string | null>(null);
   const wasPending = useRef<Set<PlanTier>>(new Set());
 
-  const anyPending = PLAN_TIERS.some((t) => planPrices[t]?.status === 'checking');
+  const anyPending =
+    PLAN_TIERS.some((t) => planPrices[t]?.status === 'checking') || linkImport?.status === 'looking';
 
   useEffect(() => {
     let cancelled = false;
@@ -360,6 +417,22 @@ export function AdminBilling() {
         wasPending.current = pendingNow;
         setPlanPrices(p);
         if (finished) setSettled((n) => n + 1);
+      })
+      .catch(() => {
+        // The settings above still load; the price rows just show no status.
+      });
+    getReader()
+      .linkImport()
+      .then((li) => {
+        if (cancelled) return;
+        const lookingNow = li?.status === 'looking';
+        // Links were filled in: reload the settings and refill the form.
+        if (wasLooking.current && !lookingNow) {
+          refillPending.current = true;
+          setSettled((n) => n + 1);
+        }
+        wasLooking.current = lookingNow;
+        setLinkImport(li);
       })
       .catch(() => {
         // The settings above still load; the price rows just show no status.
@@ -385,8 +458,12 @@ export function AdminBilling() {
       .then((c) => {
         if (cancelled) return;
         setConfig(c);
-        // The form keeps what was typed: links are only ever the founder's.
-        setFormKey(0);
+        // The form keeps what was typed, unless links were just filled in
+        // from Stripe: then it refills from these settings.
+        if (refillPending.current) {
+          refillPending.current = false;
+          setFormKey((k) => k + 1);
+        }
       })
       .catch(() => {
         if (!cancelled) setError('Could not read the billing settings.');
@@ -429,6 +506,7 @@ export function AdminBilling() {
           key={formKey}
           config={config}
           planPrices={planPrices}
+          linkImport={linkImport}
           onSaved={() => {
             setVersion((v) => v + 1);
             onPricesQueued();

@@ -258,3 +258,47 @@ describe('refreshPlanPrices', () => {
     await expectAppError(h.run('ship-owner', { type: 'refreshPlanPrices', payload: {}, requestId: 'r-x' }), 'forbidden');
   });
 });
+
+describe('importPlanLinks — fill links from Stripe', () => {
+  it('fills each plan found at Stripe with its live link and price, and says which it could not find', async () => {
+    const h = await makeHarness();
+    await saveLinks(h, { fleet: 'https://buy.stripe.com/hand_fleet' });
+    const catalog = new InMemoryPlanCatalog()
+      .setLink('https://buy.stripe.com/live_growth', growthPrice(), { madeFor: 'growth' })
+      .setLink('https://buy.stripe.com/live_starter', growthPrice({ tier: 'starter', pence: 4_900, priceId: 'price_s' }))
+      .setLink('https://buy.stripe.com/off', growthPrice({ tier: 'driver_new', linkActive: false }));
+    await h.run(founder, { type: 'importPlanLinks', payload: {}, requestId: 'r-import' });
+    expect(await h.store.getDoc('platformConfig/linkImport')).toMatchObject({ status: 'looking' });
+
+    await runDrainOnce(drainDeps(h, catalog));
+
+    expect(await h.store.getDoc('platformConfig/billing')).toMatchObject({
+      paymentLinks: {
+        growth: 'https://buy.stripe.com/live_growth',
+        starter: 'https://buy.stripe.com/live_starter',
+        // Not found at Stripe: left as it was.
+        fleet: 'https://buy.stripe.com/hand_fleet',
+      },
+      monthlyPricePence: { growth: 12_900, starter: 4_900 },
+    });
+    expect(await h.store.getDoc('platformConfig/planPrices')).toMatchObject({
+      growth: { status: 'done', pence: 12_900, link: 'https://buy.stripe.com/live_growth' },
+    });
+    const done = await h.store.getDoc('platformConfig/linkImport');
+    expect(done).toMatchObject({ status: 'done', found: ['starter', 'growth'] });
+    expect(done?.missing).toEqual(expect.arrayContaining(['fleet', 'driver_new', 'dual_operator']));
+  });
+
+  it('says why when it cannot look, and only one lookup runs at a time', async () => {
+    const h = await makeHarness();
+    await h.run(founder, { type: 'importPlanLinks', payload: {}, requestId: 'r-1' });
+    await expectAppError(h.run(founder, { type: 'importPlanLinks', payload: {}, requestId: 'r-2' }), 'conflict');
+    await runDrainOnce(drainDeps(h, null));
+    expect(await h.store.getDoc('platformConfig/linkImport')).toMatchObject({
+      status: 'failed',
+      lastError: expect.stringMatching(/no Stripe key/),
+    });
+    await expectAppError(h.run('ship-owner', { type: 'importPlanLinks', payload: {}, requestId: 'r-3' }), 'forbidden');
+  });
+});
+

@@ -10,6 +10,7 @@ export type OutboxTaskType =
   | 'sendTestInvoiceEmail'
   | 'closeJob'
   | 'readPlanPrice'
+  | 'importPlanLinks'
   // Retired: prices are changed in Stripe only now. A leftover task is closed
   // as not done (drain.ts).
   | 'syncPlanPrice'

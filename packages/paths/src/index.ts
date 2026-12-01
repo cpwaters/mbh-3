@@ -176,10 +176,17 @@ export function billingConfigDoc(): string {
   return `${PLATFORM_CONFIG_COLLECTION}/billing`;
 }
 
-// Where each plan's last price change stands (pending at Stripe, done, or
-// failed with Stripe's reason). Written only by setPlanPrice and the drain.
+// What each plan's payment link sells, as last read from Stripe (checking,
+// done, or failed with the reason). Written only by the billing actions and
+// the drain.
 export function planPricesDoc(): string {
   return `${PLATFORM_CONFIG_COLLECTION}/planPrices`;
+}
+
+// Where the last "fill links from Stripe" stands. Written only by
+// importPlanLinks and the drain.
+export function linkImportDoc(): string {
+  return `${PLATFORM_CONFIG_COLLECTION}/linkImport`;
 }
 
 // The median diesel prices the minimum load price is worked out from

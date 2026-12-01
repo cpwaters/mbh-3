@@ -849,6 +849,13 @@ What is left:
   marks the check `done`, unless the link was swapped meanwhile.
 - **Refresh.** `refreshPlanPrices` (founder) re-reads every link, for a price
   changed in Stripe behind an unchanged link.
+- **Fill links from Stripe.** `importPlanLinks` (founder) queues an
+  `importPlanLinks` task. The drain lists every switched-on live link
+  (`PlanCatalog.planLinks`), and `choosePlanLinks` picks one per plan: usable
+  by `linkedPriceProblem`, made for the plan first, then the newest. One
+  transaction fills those plans' links, prices and checks. Progress, found
+  and missing plans are in `platformConfig/linkImport`. The portal link is
+  pasted by hand.
 - **Retired tasks.** A `syncPlanPrice` task still queued is closed as failed,
   saying prices are changed in Stripe now.
 

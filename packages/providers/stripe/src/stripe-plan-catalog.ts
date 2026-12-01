@@ -1,4 +1,4 @@
-import { normalizeTier, tierFromLookupKey, type LinkedPrice } from '@mbh/domain';
+import { normalizeTier, tierFromLookupKey, type LinkedPrice, type PlanLinkCandidate } from '@mbh/domain';
 import { PlanCatalogError, type PlanCatalog } from '@mbh/provider-interfaces';
 import type { StripeFetch } from './stripe-rest.js';
 
@@ -34,14 +34,45 @@ export class StripePlanCatalog implements PlanCatalog {
     }
   }
 
+  async planLinks(): Promise<PlanLinkCandidate[]> {
+    try {
+      const found: PlanLinkCandidate[] = [];
+      for await (const link of this.links('&active=true')) {
+        if (link.active === false || typeof link.url !== 'string') continue;
+        const meta = (link.metadata as Record<string, string> | null | undefined) ?? {};
+        try {
+          found.push({
+            url: link.url,
+            created: typeof link.created === 'number' ? link.created : 0,
+            madeFor: normalizeTier(meta.mbh_tier),
+            price: await this.priceOf(link),
+          });
+        } catch (err) {
+          // A link selling nothing describable is simply not a plan's.
+          if (!(err instanceof PlanCatalogError)) throw err;
+        }
+      }
+      return found;
+    } catch (err) {
+      if (err instanceof PlanCatalogError) throw err;
+      const status = (err as { status?: number }).status;
+      const recoverable = status === undefined || status === 429 || status >= 500;
+      throw new PlanCatalogError(err instanceof Error ? err.message : String(err), recoverable);
+    }
+  }
+
   private async read(url: string): Promise<LinkedPrice> {
     const link = await this.findLink(url);
     if (link === undefined) {
       throw new PlanCatalogError(
-        `Stripe has no payment link at ${url}. Check it was copied from the same Stripe account (test or live) as the server's key.`,
+        `Stripe has no payment link at ${url}. Check it is a live-mode link from the same Stripe account as the server's key.`,
         false
       );
     }
+    return this.priceOf(link);
+  }
+
+  private async priceOf(link: Obj): Promise<LinkedPrice> {
     const items = (await this.stripe(`/v1/payment_links/${String(link.id)}/line_items?limit=10`, { method: 'GET' })) as List;
     const price = items.data[0]?.price as Obj | undefined;
     if (price === undefined || typeof price !== 'object') {
@@ -61,17 +92,23 @@ export class StripePlanCatalog implements PlanCatalog {
   }
 
   private async findLink(url: string): Promise<Obj | undefined> {
+    for await (const link of this.links('')) {
+      if (typeof link.url === 'string' && sameLink(link.url, url)) return link;
+    }
+    return undefined;
+  }
+
+  // The account's payment links, a page at a time.
+  private async *links(filter: string): AsyncGenerator<Obj> {
     let after: string | undefined;
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const list = (await this.stripe(
-        `/v1/payment_links?limit=100${after !== undefined ? `&starting_after=${after}` : ''}`,
+        `/v1/payment_links?limit=100${filter}${after !== undefined ? `&starting_after=${after}` : ''}`,
         { method: 'GET' }
       )) as List;
-      const match = list.data.find((l) => typeof l.url === 'string' && sameLink(l.url, url));
-      if (match !== undefined) return match;
-      if (list.has_more !== true || list.data.length === 0) return undefined;
+      yield* list.data;
+      if (list.has_more !== true || list.data.length === 0) return;
       after = String(list.data[list.data.length - 1]?.id);
     }
-    return undefined;
   }
 }
