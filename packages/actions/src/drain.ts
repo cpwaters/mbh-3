@@ -15,6 +15,7 @@ import {
   type Job,
   type JobEvidence,
   type JobStatus,
+  type LoadAcceptedNotice,
   type LoadRoute,
   type LoadStatus,
   type Member,
@@ -70,6 +71,7 @@ import type {
 } from '@mbh/provider-interfaces';
 import { samplePhotoPng, sampleSignaturePng } from './sample-pod-images.js';
 import { runFuelSync, type FuelSyncOutcome } from './fuel-sync.js';
+import { readCarrierContact } from './carrier-contact.js';
 
 // The scheduled drain's logic, pure of the vendor SDKs and the clock so it
 // runs against the in-memory providers in CI and against Firestore + the real
@@ -99,6 +101,7 @@ export interface DrainSummary {
   reclaimed: number; // stale claims reset to pending
   enriched: number; // route recorded
   invoiced: number; // invoice email sent
+  notified: number; // load-accepted email sent to the shipper
   closed: number; // job closed + its load freed for reuse
   priced: number; // plan price changed at Stripe
   checked: number; // vehicle checked with DVLA
@@ -118,6 +121,7 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     reclaimed: 0,
     enriched: 0,
     invoiced: 0,
+    notified: 0,
     closed: 0,
     priced: 0,
     checked: 0,
@@ -174,10 +178,11 @@ async function reclaimStale(deps: DrainDeps): Promise<number> {
   return reclaimed;
 }
 
-type ProcessOutcome = 'enriched' | 'invoiced' | 'closed' | 'priced' | 'checked' | 'retried' | 'failed' | 'skipped';
+type ProcessOutcome = 'enriched' | 'invoiced' | 'notified' | 'closed' | 'priced' | 'checked' | 'retried' | 'failed' | 'skipped';
 
 function processTask(deps: DrainDeps, taskPath: string, type: OutboxTaskType): Promise<ProcessOutcome> {
   if (type === 'sendInvoiceEmail') return processSendInvoiceEmail(deps, taskPath);
+  if (type === 'notifyLoadAccepted') return processNotifyLoadAccepted(deps, taskPath);
   if (type === 'sendTestInvoiceEmail') return processSendTestInvoiceEmail(deps, taskPath);
   if (type === 'closeJob') return processCloseJob(deps, taskPath);
   if (type === 'readPlanPrice') return processReadPlanPrice(deps, taskPath);
@@ -397,6 +402,113 @@ async function processSendInvoiceEmail(deps: DrainDeps, taskPath: string): Promi
     await settle(deps, taskPath, 'failed', message);
     return 'failed';
   }
+}
+
+// Tells the shipper a carrier has accepted its load: the carrier's company,
+// its contact (the carrier owner's profile) and the driver. Sent to the
+// shipper company's owner, the same address the invoice goes to.
+async function processNotifyLoadAccepted(deps: DrainDeps, taskPath: string): Promise<ProcessOutcome> {
+  const claim = await deps.store.runTransaction(async (tx) => {
+    const task = (await tx.get(taskPath)) as (OutboxTask & Record<string, unknown>) | null;
+    if (task === null || task.status !== 'pending') return null; // lost the race
+    const job = task.jobId !== undefined ? await tx.get(jobDoc(task.jobId)) : null;
+    tx.write({
+      kind: 'update',
+      path: taskPath,
+      data: { status: 'claimed', claimedAt: deps.now(), attempts: task.attempts + 1 },
+    });
+    return { task, job };
+  });
+
+  if (claim === null) return 'skipped';
+  const attempts = claim.task.attempts + 1;
+
+  if (claim.job === null) {
+    // The driver handed the load back before this went: nothing to tell.
+    await deps.store.runTransaction(async (tx) => {
+      const task = await tx.get(taskPath);
+      if (task === null || task.status !== 'claimed') return;
+      tx.write({ kind: 'update', path: taskPath, data: { status: 'done', lastError: 'job handed back before sending' } });
+    });
+    return 'skipped';
+  }
+  const job = claim.job as unknown as Job;
+
+  try {
+    const notice = await buildLoadAcceptedNotice(deps, job);
+    if (notice === null) {
+      await settle(deps, taskPath, 'failed', 'no email on file for the shipper');
+      return 'failed';
+    }
+    await deps.mailer.sendLoadAccepted(notice);
+    await deps.store.runTransaction(async (tx) => {
+      const task = await tx.get(taskPath);
+      if (task === null || task.status !== 'claimed') return; // already settled elsewhere
+      // The job is gone if the driver handed the load back meanwhile.
+      const current = await tx.get(jobDoc(job.jobId));
+      tx.write({ kind: 'update', path: taskPath, data: { status: 'done' } });
+      if (current !== null) {
+        tx.write({
+          kind: 'update',
+          path: jobDoc(job.jobId),
+          data: { carrierDetailsEmailedTo: notice.recipientEmail, carrierDetailsEmailedAt: deps.now() },
+        });
+      }
+      tx.write(
+        systemAuditOp(deps, 'notifyLoadAccepted', {
+          jobId: job.jobId,
+          loadId: job.loadId,
+          recipientEmail: notice.recipientEmail,
+        })
+      );
+    });
+    return 'notified';
+  } catch (error) {
+    const recoverable = (error as { recoverable?: boolean }).recoverable !== false;
+    const message = error instanceof Error ? error.message : String(error);
+    if (recoverable && attempts < MAX_OUTBOX_ATTEMPTS) {
+      await settle(deps, taskPath, 'pending', message); // retried next run
+      return 'retried';
+    }
+    await settle(deps, taskPath, 'failed', message);
+    return 'failed';
+  }
+}
+
+async function buildLoadAcceptedNotice(deps: DrainDeps, job: Job): Promise<LoadAcceptedNotice | null> {
+  const [shipperTenant, shipperOwner, load, carrier] = await Promise.all([
+    deps.store.getDoc(tenantDoc(job.shipperTenantId)),
+    resolveOwnerProfile(deps, job.shipperTenantId),
+    deps.store.getDoc(loadDoc(job.loadId)),
+    // Taken at acceptance; read afresh only for a job that predates that.
+    job.carrierContact ??
+      readCarrierContact(
+        { get: (path) => deps.store.getDoc(path), query: (spec) => deps.store.query(spec) },
+        job.carrierTenantId,
+        job.driverActorId
+      ),
+  ]);
+
+  const recipientEmail = shipperOwner?.email?.trim();
+  if (recipientEmail === undefined || recipientEmail === '') return null;
+  const pickupBy = (load as unknown as Load | null)?.pickupBy;
+  const deliverBy = (load as unknown as Load | null)?.deliverBy;
+
+  return {
+    jobId: job.jobId,
+    recipientEmail,
+    shipperCompanyName: (shipperTenant as unknown as Tenant | null)?.name ?? 'Shipper',
+    origin: { town: job.origin.town, postcode: job.origin.postcode },
+    destination: { town: job.destination.town, postcode: job.destination.postcode },
+    ...(pickupBy ? { pickupBy } : {}),
+    ...(deliverBy ? { deliverBy } : {}),
+    priceGbpPence: job.priceGbpPence,
+    carrierCompanyName: carrier.companyName,
+    ...(carrier.contactName ? { contactName: carrier.contactName } : {}),
+    ...(carrier.phone ? { contactPhone: carrier.phone } : {}),
+    ...(carrier.email ? { contactEmail: carrier.email } : {}),
+    ...(carrier.driverName ? { driverName: carrier.driverName } : {}),
+  };
 }
 
 // Closes the loop: once a job has been delivered, mark it fully wrapped up
@@ -1131,7 +1243,7 @@ async function settle(
     tx.write({ kind: 'update', path: taskPath, data: { status, lastError } });
     if (status === 'failed') {
       const detail =
-        type === 'sendInvoiceEmail' || type === 'closeJob'
+        type === 'sendInvoiceEmail' || type === 'closeJob' || type === 'notifyLoadAccepted'
           ? { jobId: task.jobId, lastError }
           : type === 'readPlanPrice' || type === 'syncPlanPrice'
             ? { tier: task.tier, lastError }

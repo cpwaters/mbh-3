@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Package, Weight, Box, Clock, Navigation, XCircle, Copy, Wrench } from 'lucide-react';
+import { AlertTriangle, Package, Weight, Box, Clock, Navigation, XCircle, Copy, Wrench, Truck, Phone, Mail, User, MailCheck } from 'lucide-react';
 import { formatGbp } from '@mbh/domain';
 import { genRequestId } from '@mbh/client';
 import type { ShipperLoad } from '@mbh/provider-interfaces';
@@ -26,6 +26,66 @@ import {
 import { PAGE } from '../../components/page-width';
 
 const TRACKABLE_STATUSES = ['matched', 'accepted', 'collected', 'in_transit'];
+
+// Who has the load and how to reach them, once a carrier has accepted it.
+function CarrierDetails({ load }: { load: ShipperLoad }) {
+  const carrier = load.carrier;
+  if (carrier === null) return null;
+  return (
+    <JobCardSection>
+      <section aria-label="Carrier" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
+        <div className="flex items-center gap-2 font-semibold text-gray-900">
+          <Truck className="w-4 h-4 text-blue-600 shrink-0" />
+          <span>Carrier: {carrier.companyName}</span>
+        </div>
+        <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-gray-700">
+          {carrier.contactName && (
+            <div className="flex items-center gap-2 min-w-0">
+              <dt className="sr-only">Contact</dt>
+              <User className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <dd className="truncate">{carrier.contactName}</dd>
+            </div>
+          )}
+          {carrier.phone && (
+            <div className="flex items-center gap-2 min-w-0">
+              <dt className="sr-only">Phone</dt>
+              <Phone className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <dd>
+                <a className="text-blue-700 hover:underline" href={`tel:${carrier.phone.replace(/\s+/g, '')}`}>
+                  {carrier.phone}
+                </a>
+              </dd>
+            </div>
+          )}
+          {carrier.email && (
+            <div className="flex items-center gap-2 min-w-0">
+              <dt className="sr-only">Email</dt>
+              <Mail className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <dd className="truncate">
+                <a className="text-blue-700 hover:underline" href={`mailto:${carrier.email}`}>
+                  {carrier.email}
+                </a>
+              </dd>
+            </div>
+          )}
+          {carrier.driverName && (
+            <div className="flex items-center gap-2 min-w-0">
+              <dt className="sr-only">Driver</dt>
+              <Truck className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <dd className="truncate">Driver: {carrier.driverName}</dd>
+            </div>
+          )}
+        </dl>
+        {load.carrierEmailedTo !== null && (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-600">
+            <MailCheck className="w-3.5 h-3.5 shrink-0" />
+            <span className="min-w-0 break-words">These details were emailed to {load.carrierEmailedTo}</span>
+          </p>
+        )}
+      </section>
+    </JobCardSection>
+  );
+}
 
 // The addresses of a fulfilled load, carried into a fresh Create Load form —
 // weight, pallets, price, and schedule are deliberately left for the shipper
@@ -317,6 +377,8 @@ export default function LoadsList() {
                 <LoadVehicleDetails sizes={load.vehicleSizes} types={load.vehicleTypes} />
               </div>
             </JobCardSection>
+
+            <CarrierDetails load={load} />
 
             <JobCardActions>
               {TRACKABLE_STATUSES.includes(load.status) && (

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { InvoiceData } from '@mbh/domain';
+import type { InvoiceData, LoadAcceptedNotice } from '@mbh/domain';
 import { MailerError } from '@mbh/provider-interfaces';
 import { NodemailerMailer, type MailTransport } from './index.js';
 
@@ -120,5 +120,42 @@ describe('NodemailerMailer', () => {
     });
 
     await expect(mailer.sendInvoice(invoice)).rejects.toMatchObject({ name: 'MailerError' });
+  });
+});
+
+describe('NodemailerMailer.sendLoadAccepted', () => {
+  const notice: LoadAcceptedNotice = {
+    jobId: 'job-1',
+    recipientEmail: 'billing@acme.test',
+    shipperCompanyName: 'Acme Distribution',
+    origin: { town: 'Trafford', postcode: 'M17 1WS' },
+    destination: { town: 'Leith', postcode: 'EH6 6JJ' },
+    priceGbpPence: 68000,
+    carrierCompanyName: 'Waters <Haulage>',
+    contactName: 'Dee Waters',
+    contactPhone: '07700 900123',
+  };
+
+  it('sends the carrier details to the shipper, HTML-escaped, with no attachments', async () => {
+    const { transport, sendMail } = stubTransport();
+    const mailer = new NodemailerMailer({ from: 'billing@mybackhaul.app', transport });
+
+    await mailer.sendLoadAccepted(notice);
+
+    const call = sendMail.mock.calls.at(0)?.[0];
+    if (call === undefined) throw new Error('sendMail was not called with any arguments');
+    expect(call.to).toBe('billing@acme.test');
+    expect(call.subject).toBe('Your load Trafford → Leith has been accepted by Waters <Haulage>');
+    expect(call.html).toContain('Waters &lt;Haulage&gt;');
+    expect(call.html).not.toContain('<Haulage>');
+    expect(call.html).toContain('07700 900123');
+    expect(call.text).toContain('Phone: 07700 900123');
+    expect(call.attachments).toBeUndefined();
+  });
+
+  it('wraps an SMTP failure as a recoverable MailerError', async () => {
+    const transport: MailTransport = { sendMail: vi.fn().mockRejectedValue(new Error('ECONNRESET')) };
+    const mailer = new NodemailerMailer({ from: 'billing@mybackhaul.app', transport });
+    await expect(mailer.sendLoadAccepted(notice)).rejects.toBeInstanceOf(MailerError);
   });
 });

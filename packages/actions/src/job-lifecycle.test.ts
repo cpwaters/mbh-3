@@ -69,6 +69,47 @@ describe('acceptLoad denormalizes collection/delivery company names', () => {
     });
   });
 
+  it('queues the shipper\'s "load accepted" email atomically with the acceptance', async () => {
+    const h = await makeHarness();
+    const { jobId } = await acceptedJob(h);
+
+    const tasks = await h.store.query({
+      collection: 'outbox',
+      filters: [{ field: 'type', op: '==', value: 'notifyLoadAccepted' }],
+    });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.data).toMatchObject({ status: 'pending', jobId, tenantId: 'shipper-1', attempts: 0 });
+  });
+
+  it('records who has the load and how to reach them on the job', async () => {
+    const h = await makeHarness();
+    await h.store.runBatch([
+      {
+        kind: 'create',
+        path: 'userProfiles/car-owner',
+        data: { actorId: 'car-owner', email: 'owner@waters.test', displayName: 'Carrier Owner', companyContact: { name: 'Dee Waters', phone: '07700 900123', email: '' } },
+      },
+      { kind: 'create', path: 'userProfiles/driver-1', data: { actorId: 'driver-1', displayName: 'Chris Waters' } },
+    ]);
+    const { jobId } = await acceptedJob(h);
+
+    const job = await h.store.getDoc(`jobs/${jobId}`);
+    // A blank company email falls back to the owner's own.
+    expect(job?.carrierContact).toEqual({
+      companyName: 'Waters Haulage',
+      contactName: 'Dee Waters',
+      phone: '07700 900123',
+      email: 'owner@waters.test',
+      driverName: 'Chris Waters',
+    });
+  });
+
+  it('records just the company when the carrier has no profiles on file', async () => {
+    const h = await makeHarness();
+    const { jobId } = await acceptedJob(h);
+    expect((await h.store.getDoc(`jobs/${jobId}`))?.carrierContact).toEqual({ companyName: 'Waters Haulage' });
+  });
+
   it('omits the names when the load carried no posting details', async () => {
     const h = await makeHarness();
     const { loadId } = (await h.run('ship-owner', {

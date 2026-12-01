@@ -481,7 +481,7 @@ export function AdminBilling() {
         <h2 className="text-2xl font-bold text-gray-900">Billing</h2>
         <p className="text-gray-600 mt-1">
           Everyone gets a 30-day free trial. After it, without a plan, a company can post one load and pick up one
-          load a day; shipper plans lift posting, the Driver plans lift pick-ups.{' '}
+          load a month; shipper plans lift posting, the Driver plans lift pick-ups.{' '}
           {config !== null &&
             (config.enforced ? (
               <strong className="text-emerald-700">Plans are enforced.</strong>

@@ -11,18 +11,29 @@ import {
   type JobEvent,
   type JobStatus,
   type Load,
+  type OutboxTask,
   type LoadStatus,
   type Role,
   type Tenant,
   type UserProfile,
 } from '@mbh/domain';
-import { jobDoc, jobEventDoc, jobsCollection, listingDoc, loadDoc, tenantDoc, userProfileDoc } from '@mbh/paths';
+import {
+  jobDoc,
+  jobEventDoc,
+  jobsCollection,
+  listingDoc,
+  loadDoc,
+  outboxTaskDoc,
+  tenantDoc,
+  userProfileDoc,
+} from '@mbh/paths';
 import type { DocData } from '@mbh/provider-interfaces';
 import type { ActionHandler } from '../context.js';
 import { requireMember } from '../require-member.js';
 import { requireTenantCapability } from '../require-capability.js';
 import { requireAcceptPlan } from '../require-plan.js';
 import { zodParse } from '../parse.js';
+import { readCarrierContact } from '../carrier-contact.js';
 
 // Carriers accept loads. Roles allowed to accept.
 const ACCEPT_ROLES: readonly Role[] = ['owner', 'driver'];
@@ -91,6 +102,10 @@ export const acceptLoadHandler: ActionHandler<AcceptLoadPayload, AcceptLoadResul
       });
     }
 
+    // Who has the load and how to reach them: shown to the shipper on the
+    // load and emailed to it. Read now, with the rest, before any write.
+    const carrierContact = await readCarrierContact(tx, payload.carrierTenantId, ctx.actorId);
+
     const jobId = ctx.newId('job');
     const job: Job = {
       jobId,
@@ -116,6 +131,7 @@ export const acceptLoadHandler: ActionHandler<AcceptLoadPayload, AcceptLoadResul
       // Decided now from all three parties' switches; the founder's controls
       // re-decide it if one is flipped while the job is under way.
       trackingAllowed: isTrackingAllowed({ shipper, carrier, driver }),
+      carrierContact,
     };
     const eventId = ctx.newId('evt');
     const event: JobEvent = {
@@ -127,11 +143,25 @@ export const acceptLoadHandler: ActionHandler<AcceptLoadPayload, AcceptLoadResul
       source: 'member',
     };
 
+    // Tell the shipper who has its load and how to reach them. Queued in the
+    // same batch as the acceptance; the drain sends it (never this request).
+    const notifyTaskId = ctx.newId('task');
+    const notifyTask: OutboxTask = {
+      taskId: notifyTaskId,
+      type: 'notifyLoadAccepted',
+      status: 'pending',
+      tenantId: load.tenantId,
+      jobId,
+      attempts: 0,
+      createdAt: ctx.now,
+    };
+
     tx.write({ kind: 'update', path: loadDoc(load.loadId), data: { status: 'matched' } });
     // The load is taken — remove it from the carrier browse projection.
     tx.write({ kind: 'delete', path: listingDoc(load.loadId) });
     tx.write({ kind: 'create', path: jobDoc(jobId), data: { ...job } });
     tx.write({ kind: 'create', path: jobEventDoc(jobId, eventId), data: { ...event } });
+    tx.write({ kind: 'create', path: outboxTaskDoc(notifyTaskId), data: { ...notifyTask } });
 
     return {
       result: { jobId },

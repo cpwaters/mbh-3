@@ -373,6 +373,14 @@ screenshots.config) writes PNGs into apps/web/public/guide/ (committed); the
 guide embeds them. NOT part of CI (no binary churn) — regenerate when the UI
 changes. An E2E journey asserts the guide page + link work.
 
+The captures are desktop (1280x720, the guide's layout is built for that) in
+UK English (`LANG=en_GB` for the browser, so date fields read dd/mm/yyyy).
+The shipper capture answers postcodes.io and OSRM itself with fixed data, so
+the route preview and distance fill in without those services. Map tiles are
+still fetched from OpenStreetMap: on a network that blocks them the preview's
+map is plain grey. The delivery confirmation is captured offline, as in a
+yard. map.png is not used by the guide.
+
 Full suite: 131 unit + 13 contract + 23 rules + 4 functions-integration +
 8 full-loop E2E green; typecheck, lint, check:web, prod+emulator builds pass.
 
@@ -670,6 +678,12 @@ count loads / the carrier's jobs since the period start, in the action's
 transaction. Billing shows a meter per limit; `jobsAcceptedSince` reads the
 carrier's jobs (rules test pins the list).
 
+**Now one a month.** Free is `{ count: 1, per: 'month' }` for both posting
+and pick-ups, and so is posting on a Driver plan. A month starts on the 1st
+(`monthStartUtc`). The Billing meter says "this month" and, once it is
+used, "Resets on the 1st of the month". Daily periods are still supported
+but no plan uses them.
+
 ## Driver New / Driver Fleet / Driver Pro (built)
 
 The single Driver tier is split in three: `driver_new` (20 pick-ups/month),
@@ -877,6 +891,61 @@ See docs/runbooks/billing.md §4a.
 `billing.stripe.com/p/login/test_…`) are refused by setBillingConfig and the
 back office, and the scripts refuse `sk_test_`/`rk_test_` keys
 (`isStripeTestModeUrl`, `isStripeLiveKey`).
+
+## Load accepted email to the shipper (built)
+
+When a carrier accepts a load, `acceptLoad` records who has it on the job
+(`Job.carrierContact`, read by `readCarrierContact` in
+packages/actions/src/carrier-contact.ts). It also queues a
+`notifyLoadAccepted` outbox task in the same batch. The drain's
+`processNotifyLoadAccepted` emails the shipper company's owner (else an
+active dispatcher), the same address the invoice goes to. The email gives:
+- the carrier's company;
+- its contact name, phone and email, from the carrier owner's Company
+  Contact (falling back to the owner's own name and email);
+- the driver who accepted it;
+- the load's route, dates and agreed price.
+
+`Mailer.sendLoadAccepted` sends it through Nodemailer; the wording is in
+`packages/domain/src/load-accepted.ts`. A shipper with no email fails the
+task. SMTP errors retry up to `MAX_OUTBOX_ATTEMPTS`. A sent email writes a
+system audit entry, `notifyLoadAccepted`, and stamps the job with
+`carrierDetailsEmailedTo`/`At`. If the driver hands the load back before the
+email goes, the job is gone and nothing is sent.
+
+**On the shipper's load.** All Loads shows a Carrier section on an accepted
+load: company, contact (phone and email are links), driver, and "These
+details were emailed to …". `loadsForShipper` now reads all the shipper's
+jobs (one per load), not only delivered ones. Jobs accepted before this have
+no `carrierContact`, so they show no section.
+
+**Confirm before accepting.** Accept Load (Available Loads and Loads near
+you) opens a dialog, `ConfirmAcceptLoad`. It shows the route, collect-by
+date and price, and says the shipper will be sent the carrier's details.
+Nothing is dispatched until the carrier presses **Accept load**. Cancel,
+Escape or a tap outside closes it.
+
+## Profile: unique usernames, vehicle count, layout (built)
+
+**Unique usernames.** No two people may hold the same username, ignoring
+case and a leading "@". updateProfile keeps a claim per name at
+`usernames/{key}` (`usernameDoc`, `usernameKey`), written in the same
+transaction as the profile. A name someone else holds is refused ("The
+username @x is taken. Choose another.", field `username`), and changing
+yours frees the old one. A new name must be 3–30 letters, numbers, dots,
+dashes or underscores (`validateUsername`). A name saved before this rule is
+kept as it is, and claimed the next time its holder saves. Where two people
+already shared a name, whoever saves first keeps it, and the other is asked
+to choose another. Clients can't read or write `usernames` (rules test).
+
+**Vehicle count.** The Profile's "Number of Vehicles" is the selected
+company's active fleet: the same count as "My Vehicles" and the Fleet page.
+The hand-typed `quantityOfVehicles` is off the Edit Profile form. The action
+keeps the stored value when it is left out.
+
+**Layout.** Company Address is a 2×2 grid (Street, Town / City, Postcode) on
+both the profile and the form. On a wide screen the ADR card sits beside the
+licence number, spanning the full width only while its form is open.
 
 ## DVLA vehicle checks, phase 1a (built; switched off)
 

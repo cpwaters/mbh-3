@@ -67,10 +67,15 @@ export default function AdrCertificateCard({
   }
 
   return (
-    <div ref={cardRef} className="md:col-span-2 rounded-lg border border-orange-200 bg-orange-50/60 p-4">
-      <div className="flex flex-col sm:flex-row sm:items-start gap-3">
+    // Beside the licence number on a wide screen; the full width while its
+    // form is open, which needs the room.
+    <div
+      ref={cardRef}
+      className={`${open ? 'md:col-span-2' : ''} rounded-lg border border-orange-200 bg-orange-50/60 p-4`}
+    >
+      <div className="flex flex-wrap items-start gap-3">
         <TriangleAlert className="w-5 h-5 text-orange-600 flex-shrink-0" aria-hidden="true" />
-        <div className="flex-1">
+        <div className="flex-1 min-w-[9rem]">
           <p className="text-sm text-gray-600">ADR Certificate</p>
           {certificate === undefined || status === 'none' ? (
             <p className="font-medium text-gray-900">

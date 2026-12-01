@@ -67,13 +67,13 @@ afterEach(() => {
 });
 
 describe('Billing', () => {
-  it('shows the free allowance of one load a day and what is used of it, and says when nothing is enforced yet', async () => {
+  it('shows the free allowance of one load a month and what is used of it, and says when nothing is enforced yet', async () => {
     posted = 1;
     renderBilling();
     expect(await screen.findByText('Free')).toBeInTheDocument();
-    expect(screen.getByText(/Loads posted today/)).toBeInTheDocument();
+    expect(screen.getByText(/Loads posted this month/)).toBeInTheDocument();
     expect(screen.getByText('/ 1', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText('Resets at midnight.')).toBeInTheDocument();
+    expect(screen.getByText('Resets on the 1st of the month.')).toBeInTheDocument();
     expect(screen.getByText(/not being enforced yet/)).toBeInTheDocument();
     // No links configured: plans say so rather than offering a dead button.
     expect(screen.getAllByText('Opening soon')).toHaveLength(3);
@@ -164,13 +164,13 @@ describe('Billing — drivers', () => {
     expect(screen.queryByText(/Loads posted/)).not.toBeInTheDocument();
   });
 
-  it('shows a driver past their trial the one-a-day pick-up allowance', async () => {
+  it('shows a driver past their trial the one-a-month pick-up allowance', async () => {
     config = LIVE;
     pickedUp = 1;
     renderBilling('owner', '/billing', ['carrier']);
-    expect(await screen.findByText(/Loads picked up today/)).toBeInTheDocument();
+    expect(await screen.findByText(/Loads picked up this month/)).toBeInTheDocument();
     expect(screen.getByText('/ 1', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText(/Without a Driver plan you can pick up 1 load a day/)).toBeInTheDocument();
+    expect(screen.getByText(/Without a Driver plan you can pick up 1 load a month/)).toBeInTheDocument();
   });
 
   it('shows a Driver New subscriber this month’s pick-ups, and sends them to the portal to move up', async () => {

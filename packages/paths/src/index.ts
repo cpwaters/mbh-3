@@ -15,6 +15,7 @@
 //   outbox/{taskId}               (outbound work for the drain — never client-readable)
 //   listings/{loadId}             (carrier-facing projection of an available load)
 //   userProfiles/{actorId}        (a user's own account profile — keyed by uid)
+//   usernames/{key}               (who holds a username — never client-readable)
 
 export const COLLECTIONS = {
   tenants: 'tenants',
@@ -25,6 +26,7 @@ export const COLLECTIONS = {
   outbox: 'outbox',
   listings: 'listings',
   userProfiles: 'userProfiles',
+  usernames: 'usernames',
 } as const;
 
 export function tenantsCollection(): string {
@@ -152,6 +154,12 @@ export function userProfilesCollection(): string {
 // One profile per user, keyed by their actorId (auth uid).
 export function userProfileDoc(actorId: string): string {
   return `${COLLECTIONS.userProfiles}/${actorId}`;
+}
+
+// The claim on a username, by its key (usernameKey). Encoded so any name
+// saved before usernames had a set shape still makes one document id.
+export function usernameDoc(key: string): string {
+  return `${COLLECTIONS.usernames}/${encodeURIComponent(key)}`;
 }
 
 // Invitations to the marketplace. Top-level: an invite exists before the

@@ -326,6 +326,10 @@ test('a carrier browses available loads and accepts one', async ({ page }) => {
   await expect(row).toContainText('Cardiff');
 
   await row.getByRole('button', { name: 'Accept Load' }).click();
+  // A dialog asks first; confirm it.
+  const confirm = page.getByRole('dialog', { name: 'Accept this load?' });
+  await expect(confirm).toContainText('Avonmouth');
+  await confirm.getByRole('button', { name: 'Accept load' }).click();
 
   // Accepted -> the driver now has an active delivery on the Active Jobs page.
   // GPS progress advances the real status to in_transit, so the location-gated
@@ -666,13 +670,13 @@ test('the back office reads the whole marketplace through the real rules', async
   }
 });
 
-test('a shipper sees their plan and today’s usage, read through the real rules', async ({ page }) => {
+test('a shipper sees their plan and this month’s usage, read through the real rules', async ({ page }) => {
   await signIn(page, E2E.shipperEmail, E2E.shipperPassword);
   await page.getByRole('link', { name: 'Billing' }).click();
   await expect(page.getByRole('heading', { name: 'Billing', exact: true })).toBeVisible();
   // The seeded shipper has no sign-up date, so no trial: the free allowance,
-  // one load a day, counted from the real loads collection.
-  await expect(page.getByText(/Loads posted today/)).toBeVisible();
+  // one load a month, counted from the real loads collection.
+  await expect(page.getByText(/Loads posted this month/)).toBeVisible();
   await expect(page.getByText(/not being enforced yet/)).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

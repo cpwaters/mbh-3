@@ -1,4 +1,4 @@
-import type { InvoiceData } from '@mbh/domain';
+import type { InvoiceData, LoadAcceptedNotice } from '@mbh/domain';
 
 // A resolved (already-downloaded) file to attach — the PoD photo(s) and
 // signature, resolved from object storage before this interface is ever
@@ -22,6 +22,8 @@ export interface MailAttachment {
 // (e.g. the founder's synthetic test email) has any to offer.
 export interface Mailer {
   sendInvoice(invoice: InvoiceData, attachments?: MailAttachment[]): Promise<void>;
+  // Tells a shipper a carrier has accepted its load, and how to reach them.
+  sendLoadAccepted(notice: LoadAcceptedNotice): Promise<void>;
 }
 
 export class MailerError extends Error {

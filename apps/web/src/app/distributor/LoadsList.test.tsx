@@ -36,6 +36,8 @@ const fulfilledLoad: ShipperLoad = {
   status: 'fulfilled',
   needsClosureBackfill: false,
   fuelHold: null,
+  carrier: null,
+  carrierEmailedTo: null,
 };
 
 // Stands in for CreateLoad at /create — just surfaces the router state it
@@ -202,3 +204,39 @@ describe('LoadsList — sharing', () => {
   });
 });
 
+
+describe('LoadsList — the carrier on an accepted load', () => {
+  it('shows who has the load, how to reach them, and where the details were emailed', async () => {
+    loadsForShipper.mockResolvedValue([
+      {
+        ...fulfilledLoad,
+        status: 'matched' as const,
+        carrier: {
+          companyName: 'Waters Haulage',
+          contactName: 'Dee Waters',
+          phone: '07700 900123',
+          email: 'office@waters.test',
+          driverName: 'Chris Waters',
+        },
+        carrierEmailedTo: 'billing@acme.test',
+      },
+    ]);
+    renderLoadsList();
+
+    const section = await screen.findByRole('region', { name: 'Carrier' });
+    expect(section).toHaveTextContent('Carrier: Waters Haulage');
+    expect(section).toHaveTextContent('Dee Waters');
+    expect(section).toHaveTextContent('Driver: Chris Waters');
+    expect(screen.getByRole('link', { name: '07700 900123' })).toHaveAttribute('href', 'tel:07700900123');
+    expect(screen.getByRole('link', { name: 'office@waters.test' })).toHaveAttribute('href', 'mailto:office@waters.test');
+    expect(section).toHaveTextContent('These details were emailed to billing@acme.test');
+  });
+
+  it('shows no carrier section while the load is still on offer', async () => {
+    loadsForShipper.mockResolvedValue([{ ...fulfilledLoad, status: 'available' as const }]);
+    renderLoadsList();
+
+    await screen.findByText('Trafford, M17 1WS');
+    expect(screen.queryByRole('region', { name: 'Carrier' })).not.toBeInTheDocument();
+  });
+});

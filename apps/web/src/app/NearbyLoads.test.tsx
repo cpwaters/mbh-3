@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { Listing } from '@mbh/domain';
@@ -154,13 +154,35 @@ describe('Loads near you', () => {
     expect(await screen.findByRole('heading', { name: '4 loads within 100 miles' })).toBeInTheDocument();
   });
 
+  it('asks before accepting, and Cancel accepts nothing', async () => {
+    const user = userEvent.setup();
+    const onAccepted = vi.fn();
+    renderNearby({ onAccepted });
+    await screen.findByRole('heading', { name: '2 loads within 25 miles' });
+    await user.click(screen.getAllByRole('button', { name: 'Accept Load' })[0] as HTMLElement);
+
+    const dialog = screen.getByRole('dialog', { name: 'Accept this load?' });
+    expect(dialog).toHaveTextContent('You are about to accept this load');
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onAccepted).not.toHaveBeenCalled();
+  });
+
   it('accepts a load from here through dispatch', async () => {
     const user = userEvent.setup();
     const onAccepted = vi.fn();
     renderNearby({ onAccepted });
     await screen.findByRole('heading', { name: '2 loads within 25 miles' });
     await user.click(screen.getAllByRole('button', { name: 'Accept Load' })[0] as HTMLElement);
+    // Nothing is sent until the carrier confirms.
+    const dialog = screen.getByRole('dialog', { name: 'Accept this load?' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Accept load' }));
     await waitFor(() => expect(onAccepted).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body) as {
       type: string;
       payload: { loadId: string };

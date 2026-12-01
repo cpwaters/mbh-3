@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Listing } from '@mbh/domain';
 import { AvailableLoads } from './AvailableLoads';
@@ -321,3 +321,52 @@ describe('AvailableLoads — "Enable location" vs. a watch already open', () => 
   });
 });
 
+
+describe('AvailableLoads — confirming before accepting', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function renderAccepting() {
+    const fetchMock = vi.fn().mockResolvedValue({ json: async () => ({ ok: true, result: { jobId: 'job-1' } }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const onAccepted = vi.fn();
+    render(
+      <AvailableLoads
+        carrierTenantId="carrier-1"
+        listings={[listing]}
+        getIdToken={async () => 'token'}
+        onAccepted={onAccepted}
+        onChanged={vi.fn()}
+        hasActiveJob={false}
+      />
+    );
+    return { fetchMock, onAccepted };
+  }
+
+  it('shows the load in a dialog, and accepts only when confirmed', async () => {
+    const user = userEvent.setup();
+    const { fetchMock, onAccepted } = renderAccepting();
+    await user.click(screen.getByRole('button', { name: 'Accept Load' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Accept this load?' });
+    expect(dialog).toHaveTextContent('Avonmouth, BS11 8DL');
+    expect(dialog).toHaveTextContent('Cardiff, CF10 4UW');
+    expect(dialog).toHaveTextContent('£420.00');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Accept load' }));
+    await waitFor(() => expect(onAccepted).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Escape closes it without accepting', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAccepting();
+    await user.click(screen.getByRole('button', { name: 'Accept Load' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

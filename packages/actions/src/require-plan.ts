@@ -64,7 +64,7 @@ export async function requireLoadAllowance(tx: TransactionContext, tenant: Tenan
 }
 
 // Whether the carrier may pick up one more load: unlimited in its trial or on
-// any plan, one a day (UK) without. Work already accepted is never stopped by
+// any plan, one a calendar month without. Work already accepted is never stopped by
 // this — collecting and delivering a load in hand stay free whatever the plan
 // says. A load handed back (relisted) deletes its job, so it does not count.
 export async function requireAcceptPlan(tx: TransactionContext, carrier: Tenant, now: string): Promise<void> {

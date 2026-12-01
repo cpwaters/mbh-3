@@ -108,10 +108,10 @@ describe('checkAcceptAllowed', () => {
     expect(checkAcceptAllowed('driver_pro', 10_000).ok).toBe(true);
   });
 
-  it('allows one pick-up a day without a plan, and says how to get more', () => {
+  it('allows one pick-up a month without a plan, and says how to get more', () => {
     expect(checkAcceptAllowed('free', 0).ok).toBe(true);
     const refused = checkAcceptAllowed('free', 1);
-    expect(!refused.ok && refused.message).toMatch(/1 load a day.*today's.*Driver plan/);
+    expect(!refused.ok && refused.message).toMatch(/1 load a month.*this month's.*Driver plan/);
   });
 
   it('meters the driver plans by the month', () => {
@@ -122,10 +122,10 @@ describe('checkAcceptAllowed', () => {
 });
 
 describe('checkLoadAllowance', () => {
-  it('allows one post a day without a plan, and refuses the second, saying what to do', () => {
+  it('allows one post a month without a plan, and refuses the second, saying what to do', () => {
     expect(checkLoadAllowance('free', 0)).toEqual({ ok: true });
     const refused = checkLoadAllowance('free', 1);
-    expect(!refused.ok && refused.message).toMatch(/1 load a day.*today's.*shipper plan/);
+    expect(!refused.ok && refused.message).toMatch(/1 load a month.*this month's.*shipper plan/);
   });
 
   it('meters shipper plans by the month', () => {

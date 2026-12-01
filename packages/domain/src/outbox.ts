@@ -7,6 +7,7 @@
 export type OutboxTaskType =
   | 'enrichLoadRoute'
   | 'sendInvoiceEmail'
+  | 'notifyLoadAccepted'
   | 'sendTestInvoiceEmail'
   | 'closeJob'
   | 'readPlanPrice'
@@ -28,7 +29,7 @@ export interface OutboxTask {
   status: OutboxStatus;
   tenantId: string; // denormalized owning tenant
   loadId?: string; // enrichLoadRoute: the load this task enriches
-  jobId?: string; // sendInvoiceEmail / closeJob: the job this task acts on
+  jobId?: string; // sendInvoiceEmail / closeJob / notifyLoadAccepted: the job this task acts on
   recipientEmail?: string; // sendTestInvoiceEmail: where to send the test (the requester's own profile email, captured at enqueue time)
   actorId?: string; // sendTestInvoiceEmail: who requested it — the ONLY outbox task type a client may ever read back (its own), so the founder toolbar can show whether the send actually succeeded instead of a permanent "Queued" with no outcome
   vehicleId?: string; // checkVehicle: the vehicle (under tenantId) to check with DVLA
