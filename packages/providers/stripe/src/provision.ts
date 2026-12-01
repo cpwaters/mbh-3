@@ -1,4 +1,4 @@
-import { PLAN_LABELS, PLAN_LOOKUP_KEYS, PLAN_TIERS, type PlanTier } from '@mbh/domain';
+import { PLAN_LABELS, PLAN_LOOKUP_KEYS, PLAN_TIERS, isStripeLiveKey, type PlanTier } from '@mbh/domain';
 import { encodeForm, stripeFetch, type StripeFetch } from './stripe-rest.js';
 
 // Sets up Stripe for MyBackHaul through the REST API, not by clicking around
@@ -9,7 +9,7 @@ import { encodeForm, stripeFetch, type StripeFetch } from './stripe-rest.js';
 //
 // Run by the founder, with their own key, on their own machine:
 //
-//   STRIPE_SECRET_KEY=sk_test_… pnpm stripe:provision
+//   STRIPE_SECRET_KEY=sk_live_… pnpm stripe:provision
 //
 // Safe to run again: everything is found by lookup key / metadata / URL
 // before anything is created, so a second run changes nothing. Start with a
@@ -245,8 +245,12 @@ function penceFromEnv(name: string, fallback: number): number {
 
 async function main(): Promise<void> {
   const key = process.env.STRIPE_SECRET_KEY ?? '';
-  if (!/^(sk|rk)_(test|live)_/.test(key)) {
-    console.error('Set STRIPE_SECRET_KEY (sk_test_… first) in your own shell. Never paste it into a chat or a file in the repo.');
+  if (!isStripeLiveKey(key)) {
+    console.error(
+      /^(sk|rk)_test_/.test(key)
+        ? 'That is a test-mode key. MyBackHaul uses Stripe live mode only: use your live key (sk_live_… or rk_live_…).'
+        : 'Set STRIPE_SECRET_KEY to your live key (sk_live_… or rk_live_…) in your own shell. Never paste it into a chat or a file in the repo.'
+    );
     process.exit(1);
   }
   const siteUrl = (process.env.SITE_URL ?? 'https://mybackhaul-app.web.app').replace(/\/$/, '');

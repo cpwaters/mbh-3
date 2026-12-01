@@ -5,23 +5,32 @@ import {
   SUBSCRIPTION_STATUSES,
   isStripePaymentLink,
   isStripePortalUrl,
+  isStripeTestModeUrl,
+  STRIPE_LIVE_MODE_ONLY,
   companyKind,
   resolveFeatureFlags,
   PLAN_LABELS,
   tiersFor,
   freePlanExpiry,
-  MAX_PLAN_PRICE_PENCE,
-  MIN_PLAN_PRICE_PENCE,
-  formatGbp,
   type BillingEvent,
   type OutboxTask,
+  type LinkImport,
   type PlanPrices,
   type PlanTier,
   type SubscriptionStatus,
   type Tenant,
   type TenantBilling,
 } from '@mbh/domain';
-import { billingConfigDoc, billingCustomerDoc, featureFlagsDoc, outboxTaskDoc, planPricesDoc, tenantDoc } from '@mbh/paths';
+import {
+  billingConfigDoc,
+  billingCustomerDoc,
+  featureFlagsDoc,
+  linkImportDoc,
+  outboxTaskDoc,
+  planPricesDoc,
+  tenantDoc,
+} from '@mbh/paths';
+import type { ActionContext } from '../context.js';
 import type { DocData, TransactionContext } from '@mbh/provider-interfaces';
 import type { ActionHandler } from '../context.js';
 import { requireFounder } from '../require-founder.js';
@@ -167,7 +176,9 @@ const httpsUrlOrEmpty = (check: (url: string) => boolean, message: string) =>
   z
     .string()
     .trim()
-    .refine((url) => url === '' || check(url), message);
+    .refine((url) => url === '' || check(url), message)
+    // Live mode only (see isStripeTestModeUrl).
+    .refine((url) => !isStripeTestModeUrl(url), STRIPE_LIVE_MODE_ONLY);
 
 const setBillingConfigSchema = z.object({
   enforced: z.boolean(),
@@ -185,17 +196,6 @@ const setBillingConfigSchema = z.object({
     isStripePortalUrl,
     'That is not a Stripe customer portal link (https://billing.stripe.com/p/login/…).'
   ),
-  // Omitted by the back office now that prices are set through setPlanPrice
-  // (which changes them at Stripe too): the stored ones are kept as they are.
-  monthlyPricePence: z.object({
-    starter: z.number().int().positive().max(1_000_000).optional(),
-    growth: z.number().int().positive().max(1_000_000).optional(),
-    fleet: z.number().int().positive().max(1_000_000).optional(),
-    driver_new: z.number().int().positive().max(1_000_000).optional(),
-    driver_fleet: z.number().int().positive().max(1_000_000).optional(),
-    driver_pro: z.number().int().positive().max(1_000_000).optional(),
-    dual_operator: z.number().int().positive().max(1_000_000).optional(),
-  }).optional(),
 });
 
 export type SetBillingConfigPayload = z.infer<typeof setBillingConfigSchema>;
@@ -223,13 +223,36 @@ export const setBillingConfigHandler: ActionHandler<SetBillingConfigPayload, Set
       );
     }
     const paymentLinks = Object.fromEntries(
-      Object.entries(payload.paymentLinks).filter(([, l]) => l !== undefined && l !== '')
-    );
-    const stored = (await tx.get(billingConfigDoc())) as { monthlyPricePence?: Record<string, number> } | null;
-    const monthlyPricePence =
-      payload.monthlyPricePence === undefined
-        ? (stored?.monthlyPricePence ?? {})
-        : Object.fromEntries(Object.entries(payload.monthlyPricePence).filter(([, p]) => p !== undefined));
+      Object.entries(payload.paymentLinks)
+        .map(([tier, l]) => [tier, (l ?? '').trim()])
+        .filter(([, l]) => l !== '')
+    ) as Partial<Record<PlanTier, string>>;
+
+    // Reads first: what was there before, to see which links changed.
+    const stored = (await tx.get(billingConfigDoc())) as {
+      paymentLinks?: Partial<Record<PlanTier, string>>;
+      monthlyPricePence?: Partial<Record<PlanTier, number>>;
+    } | null;
+    const prices = ((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {};
+
+    // A plan's price is whatever Stripe says its link sells, so a new link
+    // means reading it afresh (the drain, never here), and a removed one
+    // means no price. An unchanged link keeps the price already read.
+    const monthlyPricePence: Partial<Record<PlanTier, number>> = { ...(stored?.monthlyPricePence ?? {}) };
+    const nextPrices: PlanPrices = { ...prices };
+    const toRead: PlanTier[] = [];
+    for (const tier of PLAN_TIERS) {
+      const before = stored?.paymentLinks?.[tier];
+      const after = paymentLinks[tier];
+      if (after === before) continue;
+      delete monthlyPricePence[tier];
+      if (after === undefined) delete nextPrices[tier];
+      else toRead.push(tier);
+    }
+    for (const tier of toRead) {
+      nextPrices[tier] = queuePriceRead(tx, ctx, tier, paymentLinks[tier] as string);
+    }
+
     tx.write({
       kind: 'set',
       path: billingConfigDoc(),
@@ -239,11 +262,19 @@ export const setBillingConfigHandler: ActionHandler<SetBillingConfigPayload, Set
         portalUrl: payload.portalUrl,
         monthlyPricePence,
         updatedAt: ctx.now,
-      },
+      } as DocData,
     });
+    if (toRead.length > 0 || Object.keys(nextPrices).length !== Object.keys(prices).length) {
+      tx.write({ kind: 'set', path: planPricesDoc(), data: { ...nextPrices } as DocData });
+    }
     return {
       result: { enforced: payload.enforced },
-      auditDetail: { enforced: payload.enforced, tiersWithLinks: Object.keys(paymentLinks), portalUrl: payload.portalUrl },
+      auditDetail: {
+        enforced: payload.enforced,
+        tiersWithLinks: Object.keys(paymentLinks),
+        portalUrl: payload.portalUrl,
+        ...(toRead.length > 0 ? { pricesToRead: toRead } : {}),
+      },
     };
   },
 };
@@ -324,71 +355,92 @@ export const setCompanyPlanHandler: ActionHandler<SetCompanyPlanPayload, SetComp
   },
 };
 
-const setPlanPriceSchema = z.object({
-  tier,
-  pence: z.number().int().min(MIN_PLAN_PRICE_PENCE).max(MAX_PLAN_PRICE_PENCE),
-});
-
-export type SetPlanPricePayload = z.infer<typeof setPlanPriceSchema>;
-
-export interface SetPlanPriceResult extends DocData {
-  taskId: string;
-  tier: PlanTier;
-  pence: number;
+// Queue the drain to read what a plan's payment link sells at Stripe, and say
+// so on its price check. The queue write happens here; the caller writes the
+// returned check into platformConfig/planPrices with the others.
+function queuePriceRead(tx: TransactionContext, ctx: ActionContext, tier: PlanTier, link: string) {
+  const taskId = ctx.newId('task');
+  const task: OutboxTask = {
+    taskId,
+    type: 'readPlanPrice',
+    status: 'pending',
+    tenantId: 'platform',
+    tier,
+    link,
+    attempts: 0,
+    createdAt: ctx.now,
+  };
+  tx.write({ kind: 'create', path: outboxTaskDoc(taskId), data: { ...task } });
+  return { link, status: 'checking' as const, requestedAt: ctx.now };
 }
 
-// The founder sets a plan's monthly price in the back office. Stripe is not
-// called here (non-negotiable 6): the change is queued for the drain, which
-// makes the new price and payment link at Stripe and then records them on
-// the billing settings (see drain.ts, syncPlanPrice). Until then the plan
-// keeps selling at its old price, and platformConfig/planPrices says the
-// change is pending so the back office can show it.
-//
-// New subscribers pay the new price. Subscribers already paying keep their
-// current price; Stripe never moves an existing subscription by itself.
-export const setPlanPriceHandler: ActionHandler<SetPlanPricePayload, SetPlanPriceResult> = {
-  type: 'setPlanPrice',
+const refreshPlanPricesSchema = z.object({});
+
+export type RefreshPlanPricesPayload = z.infer<typeof refreshPlanPricesSchema>;
+
+export interface RefreshPlanPricesResult extends DocData {
+  tiers: PlanTier[];
+}
+
+// The founder changed a price in Stripe: read every plan's link again. Prices
+// are set in Stripe only; this just looks. A plan already being read is left
+// to finish.
+export const refreshPlanPricesHandler: ActionHandler<RefreshPlanPricesPayload, RefreshPlanPricesResult> = {
+  type: 'refreshPlanPrices',
   idempotent: true,
-  parse: zodParse(setPlanPriceSchema),
-  async execute(tx, ctx, payload) {
+  parse: zodParse(refreshPlanPricesSchema),
+  async execute(tx, ctx) {
     requireFounder(ctx);
+    const config = (await tx.get(billingConfigDoc())) as { paymentLinks?: Partial<Record<PlanTier, string>> } | null;
     const prices = ((await tx.get(planPricesDoc())) as PlanPrices | null) ?? {};
-    const previous = prices[payload.tier];
-    if (previous?.status === 'pending') {
-      throw new AppError(
-        'conflict',
-        `${PLAN_LABELS[payload.tier]} is still changing to ${formatGbp(previous.pence)} at Stripe. Wait for that to finish, then try again.`,
-        { recoverable: true }
-      );
+    const tiers = PLAN_TIERS.filter((t) => {
+      const link = config?.paymentLinks?.[t];
+      return link !== undefined && link !== '' && prices[t]?.status !== 'checking';
+    });
+    if (tiers.length === 0) {
+      throw new AppError('invalid-payload', 'There are no payment links to read prices from. Paste them and save first.');
+    }
+    const next: PlanPrices = { ...prices };
+    for (const tier of tiers) next[tier] = queuePriceRead(tx, ctx, tier, config?.paymentLinks?.[tier] as string);
+    tx.write({ kind: 'set', path: planPricesDoc(), data: { ...next } as DocData });
+    return { result: { tiers }, auditDetail: { tiers } };
+  },
+};
+
+const importPlanLinksSchema = z.object({});
+
+export type ImportPlanLinksPayload = z.infer<typeof importPlanLinksSchema>;
+
+export interface ImportPlanLinksResult extends DocData {
+  taskId: string;
+}
+
+// "Fill links from Stripe": the drain looks through the account's live
+// payment links and fills in each plan's, with its price (never here: a
+// third-party call never happens in a request). Plans it finds no usable
+// link for keep whatever they had.
+export const importPlanLinksHandler: ActionHandler<ImportPlanLinksPayload, ImportPlanLinksResult> = {
+  type: 'importPlanLinks',
+  idempotent: true,
+  parse: zodParse(importPlanLinksSchema),
+  async execute(tx, ctx) {
+    requireFounder(ctx);
+    const current = (await tx.get(linkImportDoc())) as LinkImport | null;
+    if (current?.status === 'looking') {
+      throw new AppError('conflict', 'Already looking up your links in Stripe. Give it a minute.', { recoverable: true });
     }
     const taskId = ctx.newId('task');
     const task: OutboxTask = {
       taskId,
-      type: 'syncPlanPrice',
+      type: 'importPlanLinks',
       status: 'pending',
       tenantId: 'platform',
-      tier: payload.tier,
-      pence: payload.pence,
       attempts: 0,
       createdAt: ctx.now,
     };
     tx.write({ kind: 'create', path: outboxTaskDoc(taskId), data: { ...task } });
-    tx.write({
-      kind: 'set',
-      path: planPricesDoc(),
-      data: {
-        ...prices,
-        [payload.tier]: { pence: payload.pence, status: 'pending', requestedAt: ctx.now },
-      } as DocData,
-    });
-    return {
-      result: { taskId, tier: payload.tier, pence: payload.pence },
-      auditDetail: {
-        taskId,
-        tier: payload.tier,
-        pence: payload.pence,
-        ...(previous !== undefined ? { previousPence: previous.pence } : {}),
-      },
-    };
+    const looking: LinkImport = { status: 'looking', requestedAt: ctx.now };
+    tx.write({ kind: 'set', path: linkImportDoc(), data: { ...looking } });
+    return { result: { taskId }, auditDetail: { taskId } };
   },
 };

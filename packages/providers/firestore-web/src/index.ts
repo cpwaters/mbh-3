@@ -33,6 +33,7 @@ import {
   type Member,
   type Tenant,
   type BillingConfig,
+  type LinkImport,
   type PlanPrices,
   type PlanSubject,
   DEFAULT_BILLING_CONFIG,
@@ -60,6 +61,7 @@ import {
   billingConfigDoc,
   fuelIndexDoc,
   planPricesDoc,
+  linkImportDoc,
   featureFlagsDoc,
   shareDoc,
   listingDoc,
@@ -501,6 +503,11 @@ export class FirestoreReader
     const snap = await getDoc(doc(this.db, billingConfigDoc()));
     if (!snap.exists()) return DEFAULT_BILLING_CONFIG;
     return { ...DEFAULT_BILLING_CONFIG, ...(snap.data() as Partial<BillingConfig>) };
+  }
+
+  async linkImport(): Promise<LinkImport | null> {
+    const snap = await getDoc(doc(this.db, linkImportDoc()));
+    return snap.exists() ? (snap.data() as LinkImport) : null;
   }
 
   async planPrices(): Promise<PlanPrices> {

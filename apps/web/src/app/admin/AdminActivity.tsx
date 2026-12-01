@@ -41,6 +41,10 @@ export const ACTION_LABELS: Record<string, string> = {
   setCompanyTracking: 'Switched a company’s tracking',
   setMemberTracking: 'Switched someone’s tracking',
   placeListings: 'Put loads on the map',
+  setBillingConfig: 'Saved the billing settings',
+  refreshPlanPrices: 'Asked Stripe for the plan prices',
+  readPlanPrice: 'Read a plan price from Stripe',
+  importPlanLinks: 'Filled the plan links from Stripe',
 };
 
 // Location breadcrumbs are most of the log by volume and say little on their

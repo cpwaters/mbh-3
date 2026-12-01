@@ -16,6 +16,10 @@ import {
   tierFromLookupKey,
   activeOverride,
   freePlanExpiry,
+  linkedPriceProblem,
+  choosePlanLinks,
+  isStripeLiveKey,
+  isStripeTestModeUrl,
   companyKind,
   tiersFor,
   POSTING_ALLOWANCE,
@@ -288,3 +292,61 @@ describe('a company that both ships and carries', () => {
     expect(checkLoadAllowance('free', 1)).toMatchObject({ message: expect.stringMatching(/shipper plan/) });
   });
 });
+
+describe('whether a payment link’s price can be a plan’s', () => {
+  const ok = {
+    priceId: 'price_1',
+    pence: 4900,
+    currency: 'gbp',
+    interval: 'month',
+    intervalCount: 1,
+    tier: 'starter' as const,
+    linkActive: true,
+  };
+  it('accepts a monthly pounds price tagged with the plan, and says what is wrong otherwise', () => {
+    expect(linkedPriceProblem('starter', ok)).toBeNull();
+    expect(linkedPriceProblem('starter', { ...ok, interval: 'year' })).toMatch(/not billed monthly/);
+    expect(linkedPriceProblem('starter', { ...ok, intervalCount: 3 })).toMatch(/not billed monthly/);
+    expect(linkedPriceProblem('starter', { ...ok, tier: 'growth' })).toMatch(/sells the Growth price, not Starter/);
+  });
+});
+
+describe('Stripe live mode only', () => {
+  it('knows a test-mode link or portal by its address, and a live key by its prefix', () => {
+    expect(isStripeTestModeUrl('https://buy.stripe.com/test_abc123')).toBe(true);
+    expect(isStripeTestModeUrl('https://billing.stripe.com/p/login/test_abc')).toBe(true);
+    expect(isStripeTestModeUrl('https://buy.stripe.com/abc123')).toBe(false);
+    expect(isStripeTestModeUrl('https://billing.stripe.com/p/login/abc')).toBe(false);
+    expect(isStripeLiveKey('rk_live_123')).toBe(true);
+    expect(isStripeLiveKey('sk_live_123')).toBe(true);
+    expect(isStripeLiveKey('sk_test_123')).toBe(false);
+    expect(isStripeLiveKey('')).toBe(false);
+  });
+});
+
+describe('choosing each plan’s link from those found at Stripe', () => {
+  const price = (tier: 'starter' | 'growth' | null, extra = {}) => ({
+    priceId: `price_${String(tier)}`,
+    pence: 4900,
+    currency: 'gbp',
+    interval: 'month',
+    intervalCount: 1,
+    tier,
+    linkActive: true,
+    ...extra,
+  });
+  it('picks a usable link per plan, preferring one made for the plan, then the newest', () => {
+    const chosen = choosePlanLinks([
+      { url: 'https://buy.stripe.com/old', created: 1, madeFor: null, price: price('starter') },
+      { url: 'https://buy.stripe.com/new', created: 2, madeFor: null, price: price('starter') },
+      { url: 'https://buy.stripe.com/ours', created: 0, madeFor: 'growth', price: price('growth') },
+      { url: 'https://buy.stripe.com/newer', created: 9, madeFor: null, price: price('growth') },
+      { url: 'https://buy.stripe.com/untagged', created: 9, madeFor: null, price: price(null) },
+      { url: 'https://buy.stripe.com/yearly', created: 9, madeFor: null, price: price('starter', { interval: 'year' }) },
+    ]);
+    expect(chosen.starter?.url).toBe('https://buy.stripe.com/new');
+    expect(chosen.growth?.url).toBe('https://buy.stripe.com/ours');
+    expect(chosen.fleet).toBeUndefined();
+  });
+});
+

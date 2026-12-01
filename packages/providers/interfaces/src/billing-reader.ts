@@ -1,4 +1,4 @@
-import type { BillingConfig, PlanPrices, PlanSubject } from '@mbh/domain';
+import type { BillingConfig, LinkImport, PlanPrices, PlanSubject } from '@mbh/domain';
 
 // What a company's Billing page needs: the platform's billing switchboard
 // (any signed-in user), its own company's plan and trial (members of that
@@ -8,6 +8,8 @@ export interface BillingReader {
   billingConfig(): Promise<BillingConfig>;
   // Where each plan's last price change stands at Stripe (back office).
   planPrices(): Promise<PlanPrices>;
+  // Where the last "fill links from Stripe" stands; null if never asked.
+  linkImport(): Promise<LinkImport | null>;
   tenantPlan(tenantId: string): Promise<PlanSubject | null>;
   loadsPostedSince(tenantId: string, sinceIso: string): Promise<number>;
   // Loads the company has picked up (accepted) since a given instant — the

@@ -86,14 +86,13 @@ const smtpFrom = process.env.SMTP_FROM ?? 'invoices@mybackhaul.app';
 const smtpUserEnv = process.env.SMTP_USER ?? '';
 const smtpPasswordEnv = process.env.SMTP_PASSWORD ?? '';
 
-// The Stripe secret key, for changing plan prices from the back office (the
-// drain's syncPlanPrice). Same stopgap path as the webhook secret: a GitHub
-// Actions repository SECRET written to functions/.env at deploy. Best a
-// restricted key with write access to Prices, Payment Links and Customer
-// portal, and read access to Products. Absent means a price change fails
+// The Stripe secret key, for reading what each plan's payment link sells (the
+// drain's readPlanPrice; prices are set in Stripe, never from the app). Same
+// stopgap path as the webhook secret: a GitHub Actions repository SECRET
+// written to functions/.env at deploy. A restricted key with READ access to
+// Payment Links and Prices is all it needs. Absent means a price read fails
 // with that reason; nothing else needs it.
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY ?? '';
-const siteUrl = (process.env.SITE_URL ?? 'https://mybackhaul-app.web.app').replace(/\/$/, '');
 
 // DVLA's Vehicle Enquiry Service key, for checking carriers' vehicles (the
 // drain's checkVehicle). Same stopgap path as the Stripe keys: a GitHub
@@ -125,7 +124,7 @@ export function getDrainDeps(): DrainDeps {
       pass: () => smtpPasswordEnv,
     }),
     objectStorage: new FirebaseStorageReader(),
-    planCatalog: stripeSecretKey !== '' ? new StripePlanCatalog(stripeFetch(stripeSecretKey), siteUrl) : null,
+    planCatalog: stripeSecretKey !== '' ? new StripePlanCatalog(stripeFetch(stripeSecretKey)) : null,
     vehicleRegistry:
       dvlaVesApiKey !== ''
         ? new DvlaVesRegistry({ apiKey: dvlaVesApiKey, ...(dvlaVesBaseUrl !== '' ? { baseUrl: dvlaVesBaseUrl } : {}) })

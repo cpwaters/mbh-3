@@ -9,6 +9,10 @@ export type OutboxTaskType =
   | 'sendInvoiceEmail'
   | 'sendTestInvoiceEmail'
   | 'closeJob'
+  | 'readPlanPrice'
+  | 'importPlanLinks'
+  // Retired: prices are changed in Stripe only now. A leftover task is closed
+  // as not done (drain.ts).
   | 'syncPlanPrice'
   | 'checkVehicle';
 
@@ -28,8 +32,9 @@ export interface OutboxTask {
   recipientEmail?: string; // sendTestInvoiceEmail: where to send the test (the requester's own profile email, captured at enqueue time)
   actorId?: string; // sendTestInvoiceEmail: who requested it — the ONLY outbox task type a client may ever read back (its own), so the founder toolbar can show whether the send actually succeeded instead of a permanent "Queued" with no outcome
   vehicleId?: string; // checkVehicle: the vehicle (under tenantId) to check with DVLA
-  tier?: string; // syncPlanPrice: the plan whose Stripe price changes
-  pence?: number; // syncPlanPrice: its new monthly price
+  tier?: string; // readPlanPrice: the plan whose price is read
+  link?: string; // readPlanPrice: the payment link to read it from
+  pence?: number; // syncPlanPrice (retired): the price it would have set
   attempts: number;
   createdAt: string;
   claimedAt?: string;

@@ -2,8 +2,15 @@
 
 Billing ships dormant. Until the steps below are done, every shipper can post
 as many loads as they like, the Billing page says that plans are not enforced
-yet, and the webhook answers 503 to everything. Do it in **test mode** first,
-then repeat with the live key.
+yet, and the webhook answers 503 to everything.
+
+**MyBackHaul uses Stripe's live mode only.** Running test and live side by
+side made it too easy to mix them up: a test link takes no real money, and a
+test key sees none of the live links. So keep the Stripe Dashboard's **Test
+mode** switched off throughout. The app holds to it: the back office refuses a
+test-mode link (`buy.stripe.com/test_…`, `billing.stripe.com/p/login/test_…`),
+and `stripe:check` and `stripe:provision` refuse a test key (`sk_test_…`,
+`rk_test_…`). Every key, link and webhook secret below is the live one.
 
 Secrets in this runbook (your Stripe secret key and the webhook signing
 secret) go only where it says: your own shell and GitHub's secret store.
@@ -73,7 +80,7 @@ These are only the starting prices. Change them later from the back office
 
 In your own terminal, from the repo root:
 
-    STRIPE_SECRET_KEY=sk_test_... pnpm stripe:provision
+    STRIPE_SECRET_KEY=sk_live_... pnpm stripe:provision
 
 This sets up the following through Stripe's API:
 - one product and one monthly price per tier, each tagged with its lookup key
@@ -107,55 +114,69 @@ In /app/admin → Billing, paste the seven payment links (three shipper plans,
 the three Driver plans and Dual Operator Unlimited) and the portal link
 the script printed, along with the monthly prices to display. Save, leaving "Enforce plans" off.
 
-## 4a. Let the back office change prices
+## 4a. Let the back office read prices from Stripe
 
-Give the server a Stripe key so the drain can make new prices for you:
-GitHub → the repo → Settings → Secrets and variables → Actions → New
-repository secret, named `STRIPE_SECRET_KEY`. Then re-run the `ci` workflow.
+Prices are set **in Stripe only**, never from the app. The back office shows
+each plan's price as Stripe has it: once a payment link is saved, the drain
+reads what that link sells and shows "£… / month, from Stripe" beside it. The
+same figure appears on the shippers' and drivers' Billing page.
 
-Best is a **restricted key** (Developers → API keys → Create restricted key)
-with **Write** on Prices, Payment Links and Customer portal, and **Read** on
-Products. The standard secret key also works. Use the test key in test mode
-and replace it with a live one when you go live.
+For that, give the server a Stripe key: GitHub → the repo → Settings →
+Secrets and variables → Actions → New repository secret, named
+`STRIPE_SECRET_KEY`. Then re-run the `ci` workflow.
 
-Without it, a price change in the back office fails and says the server has
-no Stripe key. Nothing else needs it.
+A **restricted key** with **Read** on Payment Links and Prices is all it
+needs (Developers → API keys → Create restricted key, with Test mode off: a
+live key, `rk_live_…`). Without it, each
+plan's row says the server has no Stripe key, and no prices are shown.
+
+### Filling the links in from Stripe
+
+Rather than copying each link by hand, press **Fill links from Stripe** in
+Admin → Billing. Within about a minute the server goes through your live
+payment links and fills in each plan's, with its price. For each plan it
+picks a switched-on link selling a monthly pounds price tagged with that
+plan, preferring one `stripe:provision` made, then the newest. Plans it
+finds no such link for keep what they had, and the page names them. The
+customer portal link is not filled in: paste that by hand. Press **Save
+billing settings** afterwards only if you change anything else.
 
 ### Changing a price
 
-In /app/admin → Billing, type the new monthly price beside the plan and press
-**Change**. Within about a minute the row says "Changed to £…" and the plan's
-payment link is filled in with a new one. Behind the scenes the drain:
+1. In Stripe, make the new monthly price on the plan's product and tag it as
+   the plan, as step 0 describes (`ADOPT_PRICES=growth=price_…
+   pnpm stripe:provision` does both the tag and a payment link for it).
+2. In /app/admin → Billing, paste the plan's new payment link and save, or,
+   if the plan's existing link now sells the new price, press **Refresh prices
+   from Stripe**.
+3. Within about a minute the row shows the new price from Stripe.
 
-- makes a new monthly price in Stripe and moves the plan's lookup key to it;
-- makes a payment link for it and switches off the plan's old links;
-- lets the customer portal switch to the new price;
-- archives the old price.
+Anyone already subscribed keeps paying the price they signed up at: Stripe
+never moves an existing subscription by itself. Their plan is still
+recognised from the old price's `mbh_tier` tag.
 
-New subscribers pay the new price. **Anyone already subscribed keeps paying
-the price they signed up at**: Stripe never moves an existing subscription by
-itself, and their plan is still recognised from the old price's
-`mbh_tier` tag. Moving existing subscribers to a new price is a separate job
-(they need notice first).
+A row says in red when a link can't be used, and why:
+- it's switched off;
+- it takes a one-off payment;
+- it isn't monthly, or isn't in pounds;
+- it sells another plan's price;
+- its price isn't tagged with a plan, so a subscriber would get no plan.
 
-If Stripe refuses, the row says why in red and you can try again.
+## 5. Prove it end to end
 
-Change prices here, not in the Stripe dashboard. Editing a price in the
-dashboard makes a new price without the plan's lookup key. If that happens,
-press **Change** for the plan here: it finds the plan by its product, makes a
-tagged price, and switches off the hand-made price and its link. Anyone who
-subscribed at the hand-made price keeps paying it and keeps their plan.
+There is no test mode, so this is one real, small payment that you then
+refund.
 
-## 5. Prove it end to end (test mode)
-
-1. Sign in as a shipper owner, open Billing, choose a plan, and pay with
-   Stripe's test card `4242 4242 4242 4242`.
+1. Sign in as a driver (a carrier company), open Billing, choose Driver New
+   (the cheapest plan), and pay with your own card.
 2. You land back on Billing. Within a minute the plan shows as the one you
    chose, with a renewal date.
 3. In the back office, Activity shows "recordBillingEvent" from the system,
    and Billing lists the shipper on that plan.
 4. Use "Manage subscription" to switch tier, then cancel. Both show up the
    same way.
+5. In the Stripe Dashboard, refund the payment (Payments → the payment →
+   Refund).
 
 ## 6. Enforce
 
@@ -181,9 +202,3 @@ To give a pilot customer a plan without payment, open their company page →
 Plan, choose the plan and how long (7, 14 or 30 days, or no end date), then
 "Give plan free". When it runs out, the company falls back to whatever it
 pays for, or to its trial or free.
-
-## Going live
-
-Repeat steps 2–5 with `sk_live_…`. That means a new webhook endpoint in live
-mode with a new secret: replace `STRIPE_WEBHOOK_SECRET` with the live one,
-then paste the live links over the test ones.
