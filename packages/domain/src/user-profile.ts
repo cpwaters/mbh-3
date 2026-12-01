@@ -29,6 +29,45 @@ export function validateProfileInput(input: ProfileInput): ProfileCheck {
   return { ok: true };
 }
 
+// Usernames are unique across the platform, ignoring case and a leading "@"
+// (shown as @name): "Dave" and "@dave" are the same name. The server holds a
+// claim per name (usernames/{key}) and refuses one that is someone else's.
+export const USERNAME_MIN_LEN = 3;
+export const USERNAME_MAX_LEN = 30;
+const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+// The name as stored and shown: trimmed, without a leading "@".
+export function cleanUsername(username: string): string {
+  return username.trim().replace(/^@+/, '');
+}
+
+// What makes two usernames the same.
+export function usernameKey(username: string): string {
+  return cleanUsername(username).toLowerCase();
+}
+
+// A new username's shape. Blank means none. Names saved before this rule
+// keep working until they are changed.
+export function validateUsername(username: string): ProfileCheck {
+  const name = cleanUsername(username);
+  if (name === '') return { ok: true };
+  if (name.length < USERNAME_MIN_LEN || name.length > USERNAME_MAX_LEN) {
+    return {
+      ok: false,
+      field: 'username',
+      message: `A username is ${USERNAME_MIN_LEN} to ${USERNAME_MAX_LEN} characters.`,
+    };
+  }
+  if (!USERNAME_PATTERN.test(name)) {
+    return {
+      ok: false,
+      field: 'username',
+      message: 'A username can use letters, numbers, dots, dashes and underscores, and starts with a letter or number.',
+    };
+  }
+  return { ok: true };
+}
+
 // ADR (dangerous goods) driver training certificate. A driver may only accept
 // a load marked ADR while they hold one that has not expired. It is the
 // driver's own declaration, like their licence number, and lives on their

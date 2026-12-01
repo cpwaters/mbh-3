@@ -438,6 +438,60 @@ describe('updateProfile', () => {
     });
   });
 
+  it('refuses a username someone else holds, ignoring case and a leading @', async () => {
+    const h = await makeHarness();
+    await h.run('driver-1', { type: 'updateProfile', payload: validProfile({ username: 'ChrisW' }), requestId: 'r-u1' });
+    expect(await h.store.getDoc('usernames/chrisw')).toMatchObject({ actorId: 'driver-1', username: 'ChrisW' });
+
+    const taken = await expectAppError(
+      h.run('driver-2', { type: 'updateProfile', payload: validProfile({ username: '@chrisw' }), requestId: 'r-u2' }),
+      'conflict'
+    );
+    expect(taken.field).toBe('username');
+    expect(taken.message).toMatch(/@chrisw is taken/);
+    expect(await h.store.getDoc('userProfiles/driver-2')).toBeNull();
+
+    // Its holder can save again with it, in any case.
+    await h.run('driver-1', { type: 'updateProfile', payload: validProfile({ username: 'chrisw' }), requestId: 'r-u3' });
+    expect(await h.store.getDoc('userProfiles/driver-1')).toMatchObject({ username: 'chrisw' });
+  });
+
+  it('frees the old username when it is changed, so someone else can take it', async () => {
+    const h = await makeHarness();
+    await h.run('driver-1', { type: 'updateProfile', payload: validProfile({ username: 'first' }), requestId: 'r-c1' });
+    await h.run('driver-1', { type: 'updateProfile', payload: validProfile({ username: 'second' }), requestId: 'r-c2' });
+    expect(await h.store.getDoc('usernames/first')).toBeNull();
+    expect(await h.store.getDoc('usernames/second')).toMatchObject({ actorId: 'driver-1' });
+
+    await h.run('driver-2', { type: 'updateProfile', payload: validProfile({ username: 'first' }), requestId: 'r-c3' });
+    expect(await h.store.getDoc('usernames/first')).toMatchObject({ actorId: 'driver-2' });
+  });
+
+  it('checks the shape of a new username, but keeps one saved before the rule', async () => {
+    const h = await makeHarness();
+    const bad = await expectAppError(
+      h.run('driver-1', { type: 'updateProfile', payload: validProfile({ username: 'no spaces' }), requestId: 'r-s1' }),
+      'invalid-payload'
+    );
+    expect(bad.field).toBe('username');
+
+    // An older profile whose name has a space can still be saved unchanged.
+    await h.store.runBatch([
+      { kind: 'create', path: 'userProfiles/driver-2', data: { actorId: 'driver-2', username: 'Old Name', rating: 0 } },
+    ]);
+    await h.run('driver-2', { type: 'updateProfile', payload: validProfile({ username: 'Old Name' }), requestId: 'r-s2' });
+    expect(await h.store.getDoc('usernames/old%20name')).toMatchObject({ actorId: 'driver-2' });
+  });
+
+  it('keeps the stored vehicle count when the form leaves it out', async () => {
+    const h = await makeHarness();
+    await h.run('driver-1', { type: 'updateProfile', payload: validProfile({ quantityOfVehicles: 4 }), requestId: 'r-q1' });
+    const rest = validProfile() as Record<string, unknown>;
+    delete rest.quantityOfVehicles;
+    await h.run('driver-1', { type: 'updateProfile', payload: rest, requestId: 'r-q2' });
+    expect(await h.store.getDoc('userProfiles/driver-1')).toMatchObject({ quantityOfVehicles: 4 });
+  });
+
   it('rejects a blank name and a malformed email with a field error', async () => {
     const h = await makeHarness();
     const nameErr = await expectAppError(

@@ -65,6 +65,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'jobs/job-1/evidence/evd-1'), { evidenceId: 'evd-1', jobId: 'job-1', kind: 'delivery', recipientName: 'J. Smith', actorId: CAR_DRIVER });
     await setDoc(doc(db, 'audit/audit-1'), { auditId: 'audit-1', action: 'acceptLoad', actorId: CAR_DRIVER });
     await setDoc(doc(db, 'requests/req-1'), { requestId: 'req-1', actionType: 'acceptLoad', result: { jobId: 'job-1' } });
+    await setDoc(doc(db, 'usernames/chrisw'), { usernameKey: 'chrisw', username: 'ChrisW', actorId: CAR_DRIVER });
     await setDoc(doc(db, 'outbox/task-1'), { taskId: 'task-1', type: 'enrichLoadRoute', status: 'pending', tenantId: 'shipper-1', loadId: 'load-1' });
     await setDoc(doc(db, 'outbox/test-email-1'), { taskId: 'test-email-1', type: 'sendTestInvoiceEmail', status: 'done', tenantId: 'shipper-1', recipientEmail: 'owner@acme.test', actorId: SHIP_OWNER });
     await setDoc(doc(db, 'listings/load-1'), { loadId: 'load-1', shipperTenantId: 'shipper-1', origin: { town: 'Trafford', postcode: 'M17 1WS' }, destination: { town: 'Leith', postcode: 'EH6 6JJ' }, priceGbpPence: 68000 });
@@ -274,6 +275,12 @@ describe('audit + request markers (never member-readable)', () => {
 
   it('no one reads idempotency markers', async () => {
     await assertFails(getDoc(doc(db(CAR_DRIVER), 'requests/req-1')));
+  });
+
+  it('no one reads or writes a username claim, not even its holder', async () => {
+    await assertFails(getDoc(doc(db(CAR_DRIVER), 'usernames/chrisw')));
+    await assertFails(getDoc(doc(db(SHIP_OWNER), 'usernames/chrisw')));
+    await assertFails(setDoc(doc(db(SHIP_OWNER), 'usernames/taken'), { actorId: SHIP_OWNER }));
   });
 
   it('no client can forge an outcome by writing audit or a marker', async () => {
