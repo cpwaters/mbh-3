@@ -678,6 +678,12 @@ count loads / the carrier's jobs since the period start, in the action's
 transaction. Billing shows a meter per limit; `jobsAcceptedSince` reads the
 carrier's jobs (rules test pins the list).
 
+**Now one a month.** Free is `{ count: 1, per: 'month' }` for both posting
+and pick-ups, and so is posting on a Driver plan. A month starts on the 1st
+(`monthStartUtc`). The Billing meter says "this month" and, once it is
+used, "Resets on the 1st of the month". Daily periods are still supported
+but no plan uses them.
+
 ## Driver New / Driver Fleet / Driver Pro (built)
 
 The single Driver tier is split in three: `driver_new` (20 pick-ups/month),
@@ -918,6 +924,28 @@ you) opens a dialog, `ConfirmAcceptLoad`. It shows the route, collect-by
 date and price, and says the shipper will be sent the carrier's details.
 Nothing is dispatched until the carrier presses **Accept load**. Cancel,
 Escape or a tap outside closes it.
+
+## Profile: unique usernames, vehicle count, layout (built)
+
+**Unique usernames.** No two people may hold the same username, ignoring
+case and a leading "@". updateProfile keeps a claim per name at
+`usernames/{key}` (`usernameDoc`, `usernameKey`), written in the same
+transaction as the profile. A name someone else holds is refused ("The
+username @x is taken. Choose another.", field `username`), and changing
+yours frees the old one. A new name must be 3–30 letters, numbers, dots,
+dashes or underscores (`validateUsername`). A name saved before this rule is
+kept as it is, and claimed the next time its holder saves. Where two people
+already shared a name, whoever saves first keeps it, and the other is asked
+to choose another. Clients can't read or write `usernames` (rules test).
+
+**Vehicle count.** The Profile's "Number of Vehicles" is the selected
+company's active fleet: the same count as "My Vehicles" and the Fleet page.
+The hand-typed `quantityOfVehicles` is off the Edit Profile form. The action
+keeps the stored value when it is left out.
+
+**Layout.** Company Address is a 2×2 grid (Street, Town / City, Postcode) on
+both the profile and the form. On a wide screen the ADR card sits beside the
+licence number, spanning the full width only while its form is open.
 
 ## DVLA vehicle checks, phase 1a (built; switched off)
 

@@ -72,7 +72,9 @@ export default function Profile() {
   const ratingsOn = flags.ratings;
   // Sent here by an ADR load's "Add ADR certificate": open that form.
   const addAdr = (useLocation().state as { addAdr?: boolean } | null)?.addAdr === true;
-  const { vehicles, reload: reloadVehicles } = useVehicles(carrierTenantId);
+  // The company's fleet, whichever side of the trade it is on: the one count
+  // of vehicles shown everywhere on this page, matching the Fleet page.
+  const { vehicles, reload: reloadVehicles } = useVehicles(tenantId);
 
   async function retire(vehicleId: string): Promise<void> {
     if (carrierTenantId === null) return;
@@ -245,15 +247,13 @@ export default function Profile() {
             <Field label="Company Name" value={profile?.companyName} />
             <Field label="Registration Number" value={profile?.companyRegistrationNumber} />
             <Field label="VAT Number" value={profile?.vatNumber} />
-            <Field label="Number of Vehicles" value={String(profile?.quantityOfVehicles ?? 0)} />
+            <Field label="Number of Vehicles" value={String(vehicles.length)} />
           </Section>
 
           {tenantId !== null && <CompanyLogo tenantId={tenantId} />}
 
           <Section icon={<MapPin className="w-5 h-5 text-blue-600" />} title="Company Address">
-            <div className="md:col-span-2">
-              <FieldInner label="Street" value={profile?.companyAddress?.street} />
-            </div>
+            <Field label="Street" value={profile?.companyAddress?.street} />
             <Field label="Town" value={profile?.companyAddress?.town} />
             <Field label="City" value={profile?.companyAddress?.city} />
             <Field label="Postcode" value={profile?.companyAddress?.postcode} />
@@ -267,6 +267,15 @@ export default function Profile() {
 
           <Section icon={<FileText className="w-5 h-5 text-blue-600" />} title="Driver Information">
             <Field label="Driving License Number" value={profile?.drivingLicenseNumber} />
+            <AdrCertificateCard
+              key={`${profile?.adrCertificate?.number ?? ''}|${profile?.adrCertificate?.expiresOn ?? ''}`}
+              certificate={profile?.adrCertificate}
+              hasProfile={profile !== null}
+              getIdToken={app.auth.getIdToken}
+              onSaved={reloadProfile}
+              onNeedProfile={() => navigate('/profile/edit')}
+              startOpen={addAdr}
+            />
             {ratingsOn && (
               <div>
                 <label className="text-sm text-gray-600">Rating</label>
@@ -283,15 +292,6 @@ export default function Profile() {
                 </div>
               </div>
             )}
-            <AdrCertificateCard
-              key={`${profile?.adrCertificate?.number ?? ''}|${profile?.adrCertificate?.expiresOn ?? ''}`}
-              certificate={profile?.adrCertificate}
-              hasProfile={profile !== null}
-              getIdToken={app.auth.getIdToken}
-              onSaved={reloadProfile}
-              onNeedProfile={() => navigate('/profile/edit')}
-              startOpen={addAdr}
-            />
           </Section>
 
           {/* Vehicles */}

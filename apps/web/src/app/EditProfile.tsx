@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Building, MapPin, Phone, CreditCard, FileText, Save, ArrowLeft } from 'lucide-react';
 import { genRequestId } from '@mbh/client';
@@ -29,7 +29,6 @@ const empty = {
   drivingLicenseNumber: '',
   adrCertificateNumber: '',
   adrCertificateExpiresOn: '',
-  quantityOfVehicles: '',
   invoiced: false,
   instantPayment: false,
 };
@@ -47,6 +46,12 @@ export default function EditProfile() {
   const [seeded, setSeeded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // The Save button is at the foot of a long form and the message at its
+  // head (a taken username, say): bring the message into view.
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error !== '') errorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, [error]);
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
@@ -73,7 +78,6 @@ export default function EditProfile() {
         drivingLicenseNumber: profile.drivingLicenseNumber ?? '',
         adrCertificateNumber: profile.adrCertificate?.number ?? '',
         adrCertificateExpiresOn: profile.adrCertificate?.expiresOn ?? '',
-        quantityOfVehicles: profile.quantityOfVehicles ? String(profile.quantityOfVehicles) : '',
         invoiced: profile.paymentType?.invoiced ?? false,
         instantPayment: profile.paymentType?.instantPayment ?? false,
       });
@@ -132,7 +136,6 @@ export default function EditProfile() {
             f.adrCertificateNumber.trim() === '' && f.adrCertificateExpiresOn === ''
               ? null
               : { number: f.adrCertificateNumber, expiresOn: f.adrCertificateExpiresOn },
-          quantityOfVehicles: parseInt(f.quantityOfVehicles, 10) || 0,
           paymentType: { invoiced: f.invoiced, instantPayment: f.instantPayment },
           image: f.image,
         },
@@ -171,7 +174,11 @@ export default function EditProfile() {
         <p className="text-gray-600">Update your personal and company information</p>
       </div>
 
-      {error && <div className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">{error}</div>}
+      {error && (
+        <div ref={errorRef} role="alert" className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+          {error}
+        </div>
+      )}
       {success && <div className="mb-6 bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg">{success}</div>}
 
       <form onSubmit={submit} className="space-y-6">
@@ -191,7 +198,7 @@ export default function EditProfile() {
         </FormSection>
 
         <FormSection icon={<MapPin className="w-5 h-5 text-blue-600" />} title="Company Address">
-          <div className="md:col-span-2">{field('street', 'Street', 'text', true)}</div>
+          {field('street', 'Street', 'text', true)}
           {field('town', 'Town')}
           {field('city', 'City', 'text', true)}
           {field('postcode', 'Postcode', 'text', true)}
@@ -207,7 +214,6 @@ export default function EditProfile() {
           {field('drivingLicenseNumber', 'Driving License Number')}
           {field('adrCertificateNumber', 'ADR Certificate Number', 'text', false, 'Needed to accept ADR loads')}
           {field('adrCertificateExpiresOn', 'ADR Certificate Expiry', 'date')}
-          {field('quantityOfVehicles', 'Number of Vehicles', 'number')}
         </FormSection>
 
         <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200">

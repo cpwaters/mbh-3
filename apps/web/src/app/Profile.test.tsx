@@ -194,3 +194,33 @@ describe('Profile — date of birth', () => {
   });
 });
 
+
+describe('Profile — the vehicle count', () => {
+  afterEach(() => {
+    vehiclesForTenant.mockResolvedValue([]);
+    profileForActor.mockResolvedValue(null);
+  });
+
+  it('shows the company’s fleet, not a typed-in number, the same everywhere on the page', async () => {
+    // An old profile still carries the hand-typed figure; it is no longer shown.
+    profileForActor.mockResolvedValue({ actorId: 'driver-1', firstName: 'Chris', lastName: 'Waters', quantityOfVehicles: 9 });
+    const vehicle = (id: string) => ({
+      vehicleId: id,
+      status: 'active',
+      vehicleType: 'unit',
+      make: 'Volvo',
+      model: 'FH',
+      registration: `REG ${id}`,
+      year: 2022,
+      vehicleConfiguration: '',
+      trailerNumber: '',
+    });
+    vehiclesForTenant.mockResolvedValue([vehicle('v1'), vehicle('v2')]);
+    renderProfile();
+
+    expect(await screen.findByText('My Vehicles (2)')).toBeInTheDocument();
+    const label = screen.getByText('Number of Vehicles');
+    expect(label.nextElementSibling).toHaveTextContent('2');
+    expect(screen.queryByText('9')).not.toBeInTheDocument();
+  });
+});
