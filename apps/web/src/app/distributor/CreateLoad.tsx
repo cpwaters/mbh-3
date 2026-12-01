@@ -493,29 +493,6 @@ export default function CreateLoad() {
         </div>
 
         <div className="bg-white rounded-lg shadow-md p-6">
-          <h2 className="text-xl font-semibold text-gray-900 mb-4 flex items-center gap-2">
-            <PoundSterling className="w-5 h-5" />
-            Payment Amount
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{text('price', 'Payment (£)', true, 'number', '680')}</div>
-          {fuelMinimumOn && (
-            <div className="mt-3 text-sm" aria-live="polite">
-              {floor !== null ? (
-                <p className={belowMinimum ? 'text-red-700' : 'text-gray-700'}>
-                  <span className="font-medium">Estimated minimum for this load: {formatGbp(floor.minimumPence)}</span>, the{' '}
-                  {describePriceFloor(floor)}.
-                </p>
-              ) : (
-                <p className="text-gray-500">
-                  The minimum price shows here once the postcodes and vehicle size are in: the diesel the run needs.
-                </p>
-              )}
-              <p className="mt-1 text-xs text-gray-500">{FUEL_FINDER_CREDIT}</p>
-            </div>
-          )}
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md p-6">
           <h2 className="text-xl font-semibold text-gray-900 mb-4">Schedule</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
@@ -613,6 +590,29 @@ export default function CreateLoad() {
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="bg-white rounded-lg shadow-md p-6">
+          <h2 className="text-xl font-semibold text-gray-900 mb-4 flex items-center gap-2">
+            <PoundSterling className="w-5 h-5" />
+            Payment Amount
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{text('price', 'Payment (£)', true, 'number', '680')}</div>
+          {fuelMinimumOn && (
+            <div className="mt-3 text-sm" aria-live="polite">
+              {floor !== null ? (
+                <p className={belowMinimum ? 'text-red-700' : 'text-gray-700'}>
+                  <span className="font-medium">Estimated minimum for this load: {formatGbp(floor.minimumPence)}</span>, the{' '}
+                  {describePriceFloor(floor)}.
+                </p>
+              ) : (
+                <p className="text-gray-500">
+                  The minimum price shows here once the postcodes and vehicle size are in: the diesel the run needs.
+                </p>
+              )}
+              <p className="mt-1 text-xs text-gray-500">{FUEL_FINDER_CREDIT}</p>
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-lg shadow-md p-6">

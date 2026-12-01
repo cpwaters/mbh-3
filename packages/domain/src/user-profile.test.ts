@@ -4,6 +4,7 @@ import {
   adrRefusal,
   isValidEmail,
   validateAdrCertificate,
+  formatUkDate,
   validateProfileInput,
 } from './user-profile.js';
 
@@ -70,3 +71,13 @@ describe('ADR certificate', () => {
     expect(adrRefusal('expired', cert)).toMatch(/expired on 12 March 2027/);
   });
 });
+
+describe('dates the UK way', () => {
+  it('writes a stored date as dd/mm/yyyy, and leaves anything else alone', () => {
+    expect(formatUkDate('1985-03-07')).toBe('07/03/1985');
+    expect(formatUkDate('2000-12-31')).toBe('31/12/2000');
+    expect(formatUkDate('')).toBe('');
+    expect(formatUkDate('07/03/1985')).toBe('07/03/1985');
+  });
+});
+

@@ -177,3 +177,20 @@ describe('Profile — ratings follow the founder’s switch', () => {
     expect(screen.getByText('Rating')).toBeInTheDocument();
   });
 });
+
+describe('Profile — date of birth', () => {
+  it('shows it the UK way, dd/mm/yyyy', async () => {
+    profileForActor.mockResolvedValueOnce({
+      actorId: 'actor-1',
+      firstName: 'Chris',
+      lastName: 'Waters',
+      email: 'c@example.com',
+      dateOfBirth: '1985-03-07',
+      rating: 0,
+    });
+    renderProfile();
+    expect(await screen.findByText('07/03/1985')).toBeInTheDocument();
+    expect(screen.queryByText('1985-03-07')).not.toBeInTheDocument();
+  });
+});
+

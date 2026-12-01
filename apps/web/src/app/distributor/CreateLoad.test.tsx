@@ -403,4 +403,14 @@ describe('CreateLoad — vehicle size and the minimum price', () => {
     const posted = fetchMock.mock.calls.map((c) => JSON.parse(String(c[1]?.body ?? '{}')) as { type?: string; payload?: Record<string, unknown> }).find((b) => b.type === 'postLoad');
     expect(posted?.payload).toMatchObject({ priceGbpPence: 25_000, postingDetails: { vehicleSizes: ['artic'], distanceMiles: 208 } });
   });
+
+  it('asks for the payment after the vehicle requirements, just before the payment type', () => {
+    renderCreateLoad();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.trim());
+    const at = (name: string) => headings.findIndex((h) => h?.includes(name));
+    expect(at('Vehicle Requirements')).toBeGreaterThan(-1);
+    expect(at('Payment Amount')).toBe(at('Vehicle Requirements') + 1);
+    expect(at('Payment Type')).toBe(at('Payment Amount') + 1);
+  });
 });
+
