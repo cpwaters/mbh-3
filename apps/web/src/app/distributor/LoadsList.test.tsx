@@ -240,3 +240,59 @@ describe('LoadsList — the carrier on an accepted load', () => {
     expect(screen.queryByRole('region', { name: 'Carrier' })).not.toBeInTheDocument();
   });
 });
+
+describe('LoadsList — the status boxes filter the list', () => {
+  const load = (loadId: string, status: ShipperLoad['status'], town: string): ShipperLoad => ({
+    ...fulfilledLoad,
+    loadId,
+    status,
+    origin: `${town}, M1 1AA`,
+    originAddress: { ...fulfilledLoad.originAddress, town },
+  });
+  const loads = [
+    load('l1', 'available', 'Bolton'),
+    load('l2', 'matched', 'Wigan'),
+    load('l3', 'matched', 'Leigh'),
+    load('l4', 'fulfilled', 'Bury'),
+  ];
+
+  it('shows only the chosen status, and all again from Total Loads or a second press', async () => {
+    const user = userEvent.setup();
+    loadsForShipper.mockResolvedValue(loads);
+    renderLoadsList();
+    await screen.findByText('Bolton, M1 1AA');
+    const totals = screen.getByRole('button', { name: /Total Loads/ });
+    expect(totals).toHaveAttribute('aria-pressed', 'true');
+
+    const matched = screen.getByRole('button', { name: /^Matched/ });
+    await user.click(matched);
+    expect(matched).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Wigan, M1 1AA')).toBeInTheDocument();
+    expect(screen.getByText('Leigh, M1 1AA')).toBeInTheDocument();
+    expect(screen.queryByText('Bolton, M1 1AA')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bury, M1 1AA')).not.toBeInTheDocument();
+    expect(screen.getByText('Showing matched loads (2 of 4)')).toBeInTheDocument();
+
+    // Pressing it again goes back to every load.
+    await user.click(matched);
+    expect(screen.getByText('Bolton, M1 1AA')).toBeInTheDocument();
+    expect(totals).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: /^Fulfilled/ }));
+    expect(screen.getByText('Bury, M1 1AA')).toBeInTheDocument();
+    expect(screen.queryByText('Wigan, M1 1AA')).not.toBeInTheDocument();
+    await user.click(totals);
+    expect(screen.getByText('Wigan, M1 1AA')).toBeInTheDocument();
+  });
+
+  it('says when a status has no loads, and offers them all', async () => {
+    const user = userEvent.setup();
+    loadsForShipper.mockResolvedValue(loads);
+    renderLoadsList();
+    await screen.findByText('Bolton, M1 1AA');
+    await user.click(screen.getByRole('button', { name: /^Cancelled/ }));
+    expect(screen.getByText('No cancelled loads')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show all loads' }));
+    expect(screen.getByText('Bolton, M1 1AA')).toBeInTheDocument();
+  });
+});
