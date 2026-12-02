@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Package, Weight, Box, Clock, Navigation, XCircle, Copy, Wrench, Truck, Phone, Mail, User, MailCheck } from 'lucide-react';
-import { formatGbp } from '@mbh/domain';
+import { formatGbp, type LoadStatus } from '@mbh/domain';
 import { genRequestId } from '@mbh/client';
 import type { ShipperLoad } from '@mbh/provider-interfaces';
 import { useApp } from '../context';
@@ -204,21 +204,56 @@ function LoadRouteMap({
   );
 }
 
-function SummaryCard({ label, value, tint, text }: { label: string; value: number; tint: string; text: string }) {
+// A count at the top of the page that is also the filter for the list below:
+// pressed, the list shows only that status.
+function SummaryCard({
+  label,
+  value,
+  tint,
+  text,
+  ring,
+  selected,
+  onSelect,
+  wide = false,
+}: {
+  wide?: boolean;
+  label: string;
+  value: number;
+  tint: string;
+  text: string;
+  ring: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
   return (
-    <div className="bg-white rounded-lg shadow p-4">
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={`${wide ? 'col-span-2 md:col-span-1' : ''} w-full text-left bg-white rounded-lg shadow p-3 md:p-4 transition hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+        selected ? `ring-2 ${ring}` : ''
+      }`}
+    >
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm text-gray-600">{label}</p>
           <p className={`text-2xl font-bold ${text}`}>{value}</p>
         </div>
-        <div className={`${tint} p-3 rounded-lg`}>
-          <Package className={`w-6 h-6 ${text}`} />
+        <div className={`${tint} p-2 md:p-3 rounded-lg`}>
+          <Package className={`w-5 h-5 md:w-6 md:h-6 ${text}`} />
         </div>
       </div>
-    </div>
+    </button>
   );
 }
+
+// The statuses a shipper can filter by, in the order the cards show them.
+const STATUS_CARDS: { status: LoadStatus; label: string; tint: string; text: string; ring: string }[] = [
+  { status: 'available', label: 'Available', tint: 'bg-green-100', text: 'text-green-600', ring: 'ring-green-500' },
+  { status: 'matched', label: 'Matched', tint: 'bg-blue-100', text: 'text-blue-600', ring: 'ring-blue-500' },
+  { status: 'fulfilled', label: 'Fulfilled', tint: 'bg-emerald-100', text: 'text-emerald-600', ring: 'ring-emerald-500' },
+  { status: 'cancelled', label: 'Cancelled', tint: 'bg-yellow-100', text: 'text-yellow-600', ring: 'ring-yellow-500' },
+];
 
 // Ported from the mbh-2 distributor prototype (distributor/src/pages/
 // LoadsList.tsx). Wired to mbh-3's loadsForShipper + the cancelLoad dispatch.
@@ -277,6 +312,10 @@ export default function LoadsList() {
   }
 
   const count = (status: string) => loads.filter((l) => l.status === status).length;
+  // Null shows every load; pressing the chosen card again goes back to all.
+  const [statusFilter, setStatusFilter] = useState<LoadStatus | null>(null);
+  const shown = statusFilter === null ? loads : loads.filter((l) => l.status === statusFilter);
+  const filterLabel = STATUS_CARDS.find((c) => c.status === statusFilter)?.label ?? '';
 
   if (loading) {
     return (
@@ -306,16 +345,50 @@ export default function LoadsList() {
         <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800">{error}</div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
-        <SummaryCard label="Available" value={count('available')} tint="bg-green-100" text="text-green-600" />
-        <SummaryCard label="Matched" value={count('matched')} tint="bg-blue-100" text="text-blue-600" />
-        <SummaryCard label="Fulfilled" value={count('fulfilled')} tint="bg-emerald-100" text="text-emerald-600" />
-        <SummaryCard label="Cancelled" value={count('cancelled')} tint="bg-yellow-100" text="text-yellow-600" />
-        <SummaryCard label="Total Loads" value={loads.length} tint="bg-gray-100" text="text-gray-900" />
+      {/* Two to a row on a phone, Total across the foot, so the filters
+          don't push the loads off the first screen. */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4 mb-8">
+        {STATUS_CARDS.map((card) => (
+          <SummaryCard
+            key={card.status}
+            label={card.label}
+            value={count(card.status)}
+            tint={card.tint}
+            text={card.text}
+            ring={card.ring}
+            selected={statusFilter === card.status}
+            onSelect={() => setStatusFilter((prev) => (prev === card.status ? null : card.status))}
+          />
+        ))}
+        <SummaryCard
+          wide
+          label="Total Loads"
+          value={loads.length}
+          tint="bg-gray-100"
+          text="text-gray-900"
+          ring="ring-gray-400"
+          selected={statusFilter === null}
+          onSelect={() => setStatusFilter(null)}
+        />
       </div>
 
+      {statusFilter !== null && (
+        <div className="mb-4 flex items-center justify-between gap-3 text-sm text-gray-600">
+          <p>
+            Showing {filterLabel.toLowerCase()} loads ({shown.length} of {loads.length})
+          </p>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(null)}
+            className="font-medium text-blue-600 hover:text-blue-700"
+          >
+            Show all
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4">
-        {loads.map((load) => (
+        {shown.map((load) => (
           <JobCard key={load.loadId}>
             <JobCardRoute
               badge={<JobCardStatusBadge status={load.status} />}
@@ -461,6 +534,19 @@ export default function LoadsList() {
           <Package className="w-16 h-16 text-gray-300 mx-auto mb-4" />
           <h3 className="text-lg font-medium text-gray-900 mb-2">No loads created yet</h3>
           <p className="text-gray-600">Create your first load to get started</p>
+        </div>
+      )}
+      {loads.length > 0 && shown.length === 0 && (
+        <div className="bg-white rounded-lg shadow-md p-12 text-center">
+          <Package className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+          <h3 className="text-lg font-medium text-gray-900 mb-2">No {filterLabel.toLowerCase()} loads</h3>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(null)}
+            className="font-medium text-blue-600 hover:text-blue-700"
+          >
+            Show all loads
+          </button>
         </div>
       )}
     </div>
