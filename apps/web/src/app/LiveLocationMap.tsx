@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
+import { MapContainer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import 'leaflet/dist/leaflet.css';
+import BaseMap from './BaseMap';
 
 // Ported from the mbh-2 prototype (client/src/components/LiveLocationMap.tsx).
 // Vite doesn't resolve Leaflet's default marker icon URLs, so point them at the
@@ -92,10 +93,7 @@ export default function LiveLocationMap({
       // map; two-finger pan+zoom stays available via Leaflet's TouchZoom.
       dragging={!L.Browser.touch}
     >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
+      <BaseMap />
 
       {hasRoute ? (
         <Polyline
