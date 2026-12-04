@@ -1027,6 +1027,22 @@ ADR-0006 explains the decisions.
   are kept with personal details removed; deletion is immediate after typing
   DELETE; a paid plan stops at once with no refund).
 
+## Delete my account (built)
+
+- Profile → **Delete my account** (type DELETE). The `deleteAccount` action
+  refuses while a load is on the go or a company would be left with no owner.
+  Otherwise it disables every membership at once and queues the erasure.
+- The drain (`account-deletion-step.ts`) runs these steps, resuming at the
+  one that failed:
+  1. stop the plan of each company closing with them;
+  2. delete the location trail;
+  3. take their name and contacts out of jobs and loads ("Deleted user");
+  4. close the companies, delete the profile and username;
+  5. delete the login (`AccountDirectory`, Firebase Admin).
+- Decisions and what is kept: docs/adr/0007-account-deletion.md.
+- Not yet: the privacy notice should describe this; profile images and logos
+  in Storage are not deleted.
+
 ## Next step
 
 - Founder: run docs/runbooks/osrm.md to stand up OSRM, then set the

@@ -12,6 +12,7 @@ import { setAdrCertificateHandler, updateProfileHandler } from './actions/update
 import { setFeatureFlagHandler } from './actions/feature-flags.js';
 import { shareLoadHandler } from './actions/share-load.js';
 import { createTenantHandler } from './actions/create-tenant.js';
+import { deleteAccountHandler } from './actions/delete-account.js';
 import { createInviteHandler, revokeInviteHandler } from './actions/invites.js';
 import { cancelLoadHandler } from './actions/cancel-load.js';
 import { recordRoutePointHandler } from './actions/record-route-point.js';
@@ -75,6 +76,7 @@ const HANDLERS: readonly AnyHandler[] = [
   recordBillingEventHandler,
   setBillingConfigHandler,
   changeSubscriptionHandler,
+  deleteAccountHandler,
   refreshPlanPricesHandler,
   importPlanLinksHandler,
   setCompanyPlanHandler,
@@ -133,6 +135,7 @@ export const IDEMPOTENT_ACTION_TYPES: readonly string[] = [
   'recordBillingEvent',
   'setBillingConfig',
   'changeSubscription',
+  'deleteAccount',
   'refreshPlanPrices',
   'importPlanLinks',
   'recheckVehicle',

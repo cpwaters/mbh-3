@@ -12,6 +12,7 @@ import {
 import { useApp } from './context';
 import CompanyLogo from './CompanyLogo';
 import AdrCertificateCard from './AdrCertificateCard';
+import DeleteAccount from './DeleteAccount';
 import { useProfile } from '../components/useProfile';
 import { useFeatureFlags } from '../components/useFeatureFlags';
 import { useVehicles } from '../components/useVehicles';
@@ -402,6 +403,7 @@ export default function Profile() {
               )}
             </div>
           )}
+          <DeleteAccount />
         </div>
       </div>
     </div>

@@ -56,6 +56,7 @@ function drainDeps(h: Harness, subscriptions: InMemorySubscriptionManager | null
     vehicleRegistry: null,
     fuelPrices: null,
     subscriptions,
+    accounts: null,
     now: () => '2026-12-04T12:00:00.000Z',
     newId: (prefix: string) => `${prefix}-drain-${++ids}`,
   };

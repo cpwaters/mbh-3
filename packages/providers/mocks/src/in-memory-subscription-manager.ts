@@ -36,4 +36,12 @@ export class InMemorySubscriptionManager implements SubscriptionManager {
     this.subs.set(subscriptionId, next);
     return next;
   }
+
+  async cancelNow(subscriptionId: string): Promise<void> {
+    this.calls.push(`end:${subscriptionId}`);
+    const fail = this.fails.shift();
+    if (fail !== undefined) throw new SubscriptionManagerError(fail.message, fail.recoverable);
+    const sub = this.subs.get(subscriptionId);
+    if (sub !== undefined) this.subs.set(subscriptionId, { ...sub, status: 'canceled' });
+  }
 }

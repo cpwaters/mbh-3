@@ -50,6 +50,7 @@ function drainDeps(h: Harness, planCatalog: InMemoryPlanCatalog | null): DrainDe
     planCatalog,
     vehicleRegistry: null,
     subscriptions: null,
+    accounts: null,
     fuelPrices: null,
     now: () => '2026-12-01T12:00:00.000Z',
     newId: (prefix: string) => `${prefix}-drain-${++drainIds}`,
