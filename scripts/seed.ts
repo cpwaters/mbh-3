@@ -76,6 +76,7 @@ async function main(): Promise<void> {
     vehicleRegistry: null,
     fuelPrices: null,
     subscriptions: null,
+    accounts: null,
     now: () => new Date().toISOString(),
     newId: deps.newId, // shared counter -> no audit id collision
   });
@@ -129,6 +130,7 @@ async function main(): Promise<void> {
     vehicleRegistry: null,
     fuelPrices: null,
     subscriptions: null,
+    accounts: null,
     now: () => new Date().toISOString(),
     newId: deps.newId,
   });

@@ -132,6 +132,7 @@ function drainDeps(h: Harness, routeMeters: number): DrainDeps {
     fuelPrices: null,
     vehicleRegistry: null,
     subscriptions: null,
+    accounts: null,
     now: () => '2026-11-30T12:05:00.000Z',
     newId: (p) => `${p}-drain-${++n}`,
   };

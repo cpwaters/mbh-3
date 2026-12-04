@@ -17,7 +17,9 @@ export type OutboxTaskType =
   | 'syncPlanPrice'
   | 'checkVehicle'
   // An owner's Cancel subscription (or Keep my plan) on the Billing page.
-  | 'changeSubscription';
+  | 'changeSubscription'
+  // Erasing a person who deleted their account (account-deletion.ts).
+  | 'deleteAccount';
 
 // pending  -> eligible for the drain to claim
 // claimed  -> a drain run holds it (crash-safe: reclaimed if the claim goes stale)
@@ -38,6 +40,9 @@ export interface OutboxTask {
   tier?: string; // readPlanPrice: the plan whose price is read
   link?: string; // readPlanPrice: the payment link to read it from
   pence?: number; // syncPlanPrice (retired): the price it would have set
+  tenantIds?: string[]; // deleteAccount: every company the person was a member of
+  closeTenantIds?: string[]; // deleteAccount: the companies that close with them
+  step?: string; // deleteAccount: the next step (AccountDeletionStep)
   cancel?: boolean; // changeSubscription: true to stop at the end of the period, false to keep renewing
   attempts: number;
   createdAt: string;

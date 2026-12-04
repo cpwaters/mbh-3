@@ -19,6 +19,7 @@ export * from './company-logo.js';
 export * from './motion.js';
 export * from './brand.js';
 export * from './billing.js';
+export * from './account-deletion.js';
 export * from './tracking.js';
 export * from './features.js';
 export * from './share.js';
