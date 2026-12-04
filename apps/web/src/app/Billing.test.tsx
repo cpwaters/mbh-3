@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DEFAULT_BILLING_CONFIG, type BillingConfig, type TenantBilling } from '@mbh/domain';
 import Billing from './Billing';
@@ -12,6 +12,14 @@ let posted = 0;
 let pickedUp = 0;
 let trial: { trialEndsAt?: string } = {};
 let dualOperator = false;
+
+const dispatched: { type: string; payload: unknown }[] = [];
+vi.mock('../lib/dispatch', () => ({
+  dispatchAction: async (_token: unknown, type: string, payload: unknown) => {
+    dispatched.push({ type, payload });
+    return { ok: true, result: { queued: true } };
+  },
+}));
 
 vi.mock('../lib/reader', () => ({
   getReader: () => ({
@@ -58,6 +66,7 @@ function renderBilling(
 }
 
 afterEach(() => {
+  dispatched.length = 0;
   dualOperator = false;
   config = DEFAULT_BILLING_CONFIG;
   billing = null;
@@ -221,5 +230,63 @@ describe('Billing — a company that both ships and carries', () => {
     expect(headings).toEqual(['Starter', 'Growth', 'Fleet', 'Driver New', 'Driver Fleet', 'Driver Pro']);
     expect(screen.queryByText('Dual Operator Unlimited')).not.toBeInTheDocument();
   });
-});
 
+  describe('cancelling', () => {
+    const subscriber: TenantBilling = {
+      stripeCustomerId: 'cus_1',
+      stripeSubscriptionId: 'sub_1',
+      tier: 'growth',
+      status: 'active',
+      currentPeriodEnd: '2099-12-31T00:00:00.000Z',
+      cancelAtPeriodEnd: false,
+    };
+
+    it('says beside every price that it renews until cancelled', async () => {
+      config = LIVE;
+      renderBilling();
+      await screen.findByRole('link', { name: 'Choose Growth' });
+      expect(screen.getAllByText(/Renews monthly until you cancel/)).toHaveLength(2);
+    });
+
+    it('asks the owner to confirm, says when the plan ends, then sends the cancellation', async () => {
+      config = LIVE;
+      billing = subscriber;
+      renderBilling();
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel subscription' }));
+      expect(screen.getByText(/Growth plan stays active until 31 December 2099/)).toBeInTheDocument();
+      expect(dispatched).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel my subscription' }));
+      await screen.findByRole('button', { name: 'Cancel subscription' });
+      expect(dispatched).toEqual([{ type: 'changeSubscription', payload: { tenantId: 'acme', cancel: true } }]);
+    });
+
+    it('shows a request on its way, a cancelled plan’s end with a way back, and Stripe’s refusal', async () => {
+      config = LIVE;
+      billing = { ...subscriber, change: { cancel: true, requestedAt: '2026-12-04T12:00:00.000Z' } };
+      const first = renderBilling();
+      expect(await screen.findByText(/Cancelling your subscription with Stripe/)).toBeInTheDocument();
+      first.unmount();
+
+      billing = { ...subscriber, cancelAtPeriodEnd: true };
+      const second = renderBilling();
+      expect(await screen.findByText('Ends on 31 December 2099.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep my subscription' }));
+      await screen.findByRole('button', { name: 'Keep my subscription' });
+      expect(dispatched).toEqual([{ type: 'changeSubscription', payload: { tenantId: 'acme', cancel: false } }]);
+      second.unmount();
+
+      billing = { ...subscriber, change: { cancel: true, requestedAt: '2026-12-04T12:00:00.000Z', error: 'No such subscription.' } };
+      renderBilling();
+      expect(await screen.findByText(/Stripe did not make the change: No such subscription\./)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeInTheDocument();
+    });
+
+    it('is not offered to anyone but the owner', async () => {
+      config = LIVE;
+      billing = subscriber;
+      renderBilling('dispatcher');
+      await screen.findAllByText('Growth');
+      expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
+    });
+  });
+});

@@ -1,3 +1,5 @@
+import { formatGbp } from './money.js';
+
 // Subscriptions. Every company starts with a 30-day free trial. After it,
 // without a plan, a company may post one load a month and pick up one load a
 // month; shipper plans lift the posting limit and the Driver plans — lower,
@@ -242,6 +244,36 @@ export interface TenantBilling {
   cancelAtPeriodEnd?: boolean;
   updatedAt?: string;
   override?: PlanOverride | null;
+  // The owner asked, in the app, to cancel at the end of the paid period (or
+  // to keep the plan after all), and the drain has not yet had Stripe's answer.
+  // Cleared when Stripe confirms; carries Stripe's refusal if it said no.
+  change?: SubscriptionChange;
+}
+
+export interface SubscriptionChange {
+  cancel: boolean; // true: stop at the end of the period; false: keep renewing
+  requestedAt: string;
+  error?: string;
+}
+
+// The renewal terms shown beside the pay button on Stripe's checkout page
+// (each plan's payment link carries them), so nobody subscribes without
+// seeing that it renews and how to stop it. The wording matches the app:
+// "Cancel subscription" on the Billing page.
+export function renewalTerms(price: Pick<LinkedPrice, 'pence' | 'interval' | 'intervalCount'>): string {
+  const every = price.interval === null ? null : periodWords(price.interval, price.intervalCount);
+  if (every === null) return '';
+  return (
+    `This subscription renews automatically at ${formatGbp(price.pence)} every ${every.period} until you cancel. ` +
+    `Cancel at any time in MyBackHaul under Billing, Cancel subscription. ` +
+    `Your plan then stays active until the end of the ${every.period} you have paid for, and you will not be charged again.`
+  );
+}
+
+function periodWords(interval: string, count: number): { period: string } | null {
+  const unit = interval === 'day' || interval === 'week' || interval === 'month' || interval === 'year' ? interval : null;
+  if (unit === null) return null;
+  return { period: count > 1 ? `${count} ${unit}s` : unit };
 }
 
 // When a company's free trial ends: TRIAL_DAYS after it was created, or the

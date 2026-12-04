@@ -7,7 +7,7 @@ import { PostcodesIoGeocoder } from '@mbh/provider-postcodes-io';
 import { OsrmRouteProvider } from '@mbh/provider-osrm';
 import { NodemailerMailer } from '@mbh/provider-nodemailer';
 import { FirebaseStorageReader } from '@mbh/provider-firebase-storage-admin';
-import { StripeBillingWebhook, StripePlanCatalog, stripeFetch } from '@mbh/provider-stripe';
+import { StripeBillingWebhook, StripePlanCatalog, StripeSubscriptions, stripeFetch } from '@mbh/provider-stripe';
 import { DvlaVesRegistry } from '@mbh/provider-dvla-ves';
 import { FuelFinderSource } from '@mbh/provider-fuel-finder';
 import { buildRegistry, type DrainDeps, type HttpDispatchDeps } from '@mbh/actions';
@@ -125,6 +125,7 @@ export function getDrainDeps(): DrainDeps {
     }),
     objectStorage: new FirebaseStorageReader(),
     planCatalog: stripeSecretKey !== '' ? new StripePlanCatalog(stripeFetch(stripeSecretKey)) : null,
+    subscriptions: stripeSecretKey !== '' ? new StripeSubscriptions(stripeFetch(stripeSecretKey)) : null,
     vehicleRegistry:
       dvlaVesApiKey !== ''
         ? new DvlaVesRegistry({ apiKey: dvlaVesApiKey, ...(dvlaVesBaseUrl !== '' ? { baseUrl: dvlaVesBaseUrl } : {}) })

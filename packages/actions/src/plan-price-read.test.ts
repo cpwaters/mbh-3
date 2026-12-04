@@ -49,6 +49,7 @@ function drainDeps(h: Harness, planCatalog: InMemoryPlanCatalog | null): DrainDe
     objectStorage: new InMemoryObjectStorage(),
     planCatalog,
     vehicleRegistry: null,
+    subscriptions: null,
     fuelPrices: null,
     now: () => '2026-12-01T12:00:00.000Z',
     newId: (prefix: string) => `${prefix}-drain-${++drainIds}`,
@@ -140,7 +141,13 @@ describe('the drain reading a price', () => {
     await saveLinks(h, { growth: GROWTH_LINK });
     await runDrainOnce(drainDeps(h, catalog));
 
-    expect(catalog.calls).toEqual([GROWTH_LINK]);
+    expect(catalog.calls).toEqual([GROWTH_LINK, `terms:${GROWTH_LINK}`]);
+    // Beside the pay button on Stripe's page: that it renews, and how to stop it.
+    expect(catalog.terms.get(GROWTH_LINK)).toBe(
+      'This subscription renews automatically at £129.00 every month until you cancel. ' +
+        'Cancel at any time in MyBackHaul under Billing, Cancel subscription. ' +
+        'Your plan then stays active until the end of the month you have paid for, and you will not be charged again.'
+    );
     expect(await h.store.getDoc('platformConfig/billing')).toMatchObject({
       paymentLinks: { growth: GROWTH_LINK },
       monthlyPricePence: { growth: 12_900 },
@@ -285,6 +292,9 @@ describe('importPlanLinks — fill links from Stripe', () => {
     });
     const done = await h.store.getDoc('platformConfig/linkImport');
     expect(done).toMatchObject({ status: 'done', found: ['starter', 'growth'] });
+    // Every link found shows the renewal terms beside its pay button.
+    expect(catalog.terms.get('https://buy.stripe.com/live_starter')).toMatch(/^This subscription renews automatically at £49\.00 every month/);
+    expect(catalog.terms.has('https://buy.stripe.com/live_growth')).toBe(true);
     expect(done?.missing).toEqual(expect.arrayContaining(['fleet', 'driver_new', 'dual_operator']));
   });
 

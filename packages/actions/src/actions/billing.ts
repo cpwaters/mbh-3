@@ -13,6 +13,7 @@ import {
   tiersFor,
   freePlanExpiry,
   type BillingEvent,
+  type Member,
   type OutboxTask,
   type LinkImport,
   type PricePlans,
@@ -27,6 +28,7 @@ import {
   billingCustomerDoc,
   featureFlagsDoc,
   linkImportDoc,
+  memberDoc,
   pricePlansDoc,
   outboxTaskDoc,
   planPricesDoc,
@@ -101,6 +103,11 @@ function projectBilling(customer: BillingCustomer, existing: TenantBilling | und
     updatedAt: now,
     // The founder's override is theirs; a webhook never clears it.
     override: existing?.override ?? null,
+    // An owner's cancel (or keep) request stays shown until Stripe reports the
+    // state it asked for.
+    ...(existing?.change !== undefined && existing.change.cancel !== (customer.cancelAtPeriodEnd ?? false)
+      ? { change: existing.change }
+      : {}),
   };
 }
 
@@ -454,5 +461,79 @@ export const importPlanLinksHandler: ActionHandler<ImportPlanLinksPayload, Impor
     const looking: LinkImport = { status: 'looking', requestedAt: ctx.now };
     tx.write({ kind: 'set', path: linkImportDoc(), data: { ...looking } });
     return { result: { taskId }, auditDetail: { taskId } };
+  },
+};
+
+// The Billing page's Cancel subscription, and Keep my plan to take it back.
+// Only the company's owner. Cancelling stops the plan at the end of the
+// period already paid for: the drain asks Stripe (changeSubscription), and
+// until it has, the Billing page shows the request as on its way.
+//
+// Allowed for a suspended company too: being suspended must never stop
+// anyone from stopping a payment.
+const changeSubscriptionSchema = z.object({
+  tenantId: z.string().min(1),
+  cancel: z.boolean(),
+});
+export type ChangeSubscriptionPayload = z.infer<typeof changeSubscriptionSchema>;
+
+export interface ChangeSubscriptionResult extends DocData {
+  queued: boolean;
+}
+
+// How long a request waits on the drain before the owner may press again.
+const CHANGE_RETRY_MS = 5 * 60 * 1000;
+
+export const changeSubscriptionHandler: ActionHandler<ChangeSubscriptionPayload, ChangeSubscriptionResult> = {
+  type: 'changeSubscription',
+  idempotent: true,
+  parse: zodParse(changeSubscriptionSchema),
+  async execute(tx, ctx, payload) {
+    const member = (await tx.get(memberDoc(payload.tenantId, ctx.actorId))) as unknown as Member | null;
+    if (member === null || member.status !== 'active' || member.role !== 'owner') {
+      throw new AppError('forbidden', 'Only your company’s owner can change its subscription.');
+    }
+    const tenant = (await tx.get(tenantDoc(payload.tenantId))) as unknown as Tenant | null;
+    const billing = tenant?.billing;
+    if (tenant === null || billing?.stripeSubscriptionId === undefined || billing.status === 'canceled') {
+      throw new AppError('conflict', 'Your company has no subscription to cancel.', { recoverable: false });
+    }
+    const pending = billing.change;
+    if (
+      pending !== undefined &&
+      pending.error === undefined &&
+      Date.parse(ctx.now) - Date.parse(pending.requestedAt) < CHANGE_RETRY_MS
+    ) {
+      throw new AppError('conflict', 'Your last request is still on its way to Stripe. It usually takes under a minute.', {
+        recoverable: true,
+      });
+    }
+    if (payload.cancel && billing.cancelAtPeriodEnd === true) {
+      throw new AppError('conflict', 'Your subscription is already cancelled.', { recoverable: false });
+    }
+    if (!payload.cancel && billing.cancelAtPeriodEnd !== true) {
+      throw new AppError('conflict', 'Your subscription is not cancelled.', { recoverable: false });
+    }
+
+    const taskId = ctx.newId('task');
+    const task: OutboxTask = {
+      taskId,
+      type: 'changeSubscription',
+      status: 'pending',
+      tenantId: payload.tenantId,
+      cancel: payload.cancel,
+      attempts: 0,
+      createdAt: ctx.now,
+    };
+    tx.write({ kind: 'create', path: outboxTaskDoc(taskId), data: { ...task } });
+    tx.write({
+      kind: 'update',
+      path: tenantDoc(payload.tenantId),
+      data: { billing: { ...billing, change: { cancel: payload.cancel, requestedAt: ctx.now } } as DocData },
+    });
+    return {
+      result: { queued: true },
+      auditDetail: { tenantId: payload.tenantId, companyName: tenant.name, cancel: payload.cancel },
+    };
   },
 };

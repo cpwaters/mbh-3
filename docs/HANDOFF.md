@@ -1009,6 +1009,24 @@ ADR-0006 explains the decisions.
 - **Secrets:** `FUEL_FINDER_CLIENT_ID` and `FUEL_FINDER_CLIENT_SECRET`
   (docs/runbooks/fuel-prices.md).
 
+## Cancel subscription and renewal terms (built)
+
+- Billing page: an owner's **Cancel subscription** (with confirmation) and
+  **Keep my subscription**. The `changeSubscription` action records
+  `billing.change` and queues a task. The drain step
+  (actions/subscription-change.ts) sets `cancel_at_period_end` through
+  `SubscriptionManager` (providers/stripe StripeSubscriptions), and the
+  webhook keeps `change` shown until Stripe reports the state asked for.
+  Allowed for a suspended company.
+- Renewal terms: `renewalTerms(price)` is shown beside each plan link's pay
+  button (`custom_text.submit`), set whenever the drain reads a link
+  (`PlanCatalog.showRenewalTerms`). Each price on the Billing page says
+  "Renews monthly until you cancel".
+- Next: account deletion (decided: the company closes if its owner is its
+  only member, otherwise ownership is handed over first; business records
+  are kept with personal details removed; deletion is immediate after typing
+  DELETE; a paid plan stops at once with no refund).
+
 ## Next step
 
 - Founder: run docs/runbooks/osrm.md to stand up OSRM, then set the

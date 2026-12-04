@@ -15,7 +15,9 @@ export type OutboxTaskType =
   // Retired: prices are changed in Stripe only now. A leftover task is closed
   // as not done (drain.ts).
   | 'syncPlanPrice'
-  | 'checkVehicle';
+  | 'checkVehicle'
+  // An owner's Cancel subscription (or Keep my plan) on the Billing page.
+  | 'changeSubscription';
 
 // pending  -> eligible for the drain to claim
 // claimed  -> a drain run holds it (crash-safe: reclaimed if the claim goes stale)
@@ -36,6 +38,7 @@ export interface OutboxTask {
   tier?: string; // readPlanPrice: the plan whose price is read
   link?: string; // readPlanPrice: the payment link to read it from
   pence?: number; // syncPlanPrice (retired): the price it would have set
+  cancel?: boolean; // changeSubscription: true to stop at the end of the period, false to keep renewing
   attempts: number;
   createdAt: string;
   claimedAt?: string;

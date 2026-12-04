@@ -4,6 +4,7 @@ import {
   linkedPriceProblem,
   PLAN_TIERS,
   normalizeTier,
+  renewalTerms,
   canTransitionJob,
   canTransitionLoad,
   invoiceDueDate,
@@ -67,11 +68,13 @@ import type {
   FuelPriceSource,
   PlanCatalog,
   RouteProvider,
+  SubscriptionManager,
   VehicleRegistry,
 } from '@mbh/provider-interfaces';
 import { samplePhotoPng, sampleSignaturePng } from './sample-pod-images.js';
 import { runFuelSync, type FuelSyncOutcome } from './fuel-sync.js';
 import { readCarrierContact } from './carrier-contact.js';
+import { processChangeSubscription } from './subscription-change.js';
 
 // The scheduled drain's logic, pure of the vendor SDKs and the clock so it
 // runs against the in-memory providers in CI and against Firestore + the real
@@ -93,6 +96,9 @@ export interface DrainDeps {
   // Fuel Finder, for the diesel price index behind the minimum load price.
   // null until the server has the Fuel Finder credentials: no index is kept.
   fuelPrices: FuelPriceSource | null;
+  // Stripe, for an owner's Cancel subscription. null until the server has a
+  // Stripe key: the request then fails with that reason.
+  subscriptions: SubscriptionManager | null;
   now(): string; // ISO-8601 UTC
   newId(prefix: string): string;
 }
@@ -105,6 +111,7 @@ export interface DrainSummary {
   closed: number; // job closed + its load freed for reuse
   priced: number; // plan price changed at Stripe
   checked: number; // vehicle checked with DVLA
+  changed: number; // subscription cancelled (or kept) at Stripe
   retried: number; // recoverable failure, left pending for the next run
   failed: number; // permanently gave up
   skipped: number; // lost the claim race / nothing to do
@@ -125,6 +132,7 @@ export async function runDrainOnce(deps: DrainDeps): Promise<DrainSummary> {
     closed: 0,
     priced: 0,
     checked: 0,
+    changed: 0,
     retried: 0,
     failed: 0,
     skipped: 0,
@@ -178,7 +186,17 @@ async function reclaimStale(deps: DrainDeps): Promise<number> {
   return reclaimed;
 }
 
-type ProcessOutcome = 'enriched' | 'invoiced' | 'notified' | 'closed' | 'priced' | 'checked' | 'retried' | 'failed' | 'skipped';
+export type ProcessOutcome =
+  | 'enriched'
+  | 'invoiced'
+  | 'notified'
+  | 'closed'
+  | 'priced'
+  | 'checked'
+  | 'changed'
+  | 'retried'
+  | 'failed'
+  | 'skipped';
 
 function processTask(deps: DrainDeps, taskPath: string, type: OutboxTaskType): Promise<ProcessOutcome> {
   if (type === 'sendInvoiceEmail') return processSendInvoiceEmail(deps, taskPath);
@@ -189,6 +207,7 @@ function processTask(deps: DrainDeps, taskPath: string, type: OutboxTaskType): P
   if (type === 'importPlanLinks') return processImportPlanLinks(deps, taskPath);
   if (type === 'syncPlanPrice') return retireSyncPlanPrice(deps, taskPath);
   if (type === 'checkVehicle') return processCheckVehicle(deps, taskPath);
+  if (type === 'changeSubscription') return processChangeSubscription(deps, taskPath);
   return processEnrichLoadRoute(deps, taskPath);
 }
 
@@ -964,6 +983,9 @@ async function processReadPlanPrice(deps: DrainDeps, taskPath: string): Promise<
       await settle(deps, taskPath, 'failed', problem);
       return 'failed';
     }
+    // Beside the pay button on Stripe's page: that it renews, and how to stop it.
+    const terms = renewalTerms(price);
+    if (terms !== '') await deps.planCatalog.showRenewalTerms(link, terms);
     await recordPlanPriceRead(deps, taskPath, tier, link, price.pence, price.priceId);
     return 'priced';
   } catch (error) {
@@ -1057,6 +1079,12 @@ async function processImportPlanLinks(deps: DrainDeps, taskPath: string): Promis
   let chosen: ReturnType<typeof choosePlanLinks>;
   try {
     chosen = choosePlanLinks(await deps.planCatalog.planLinks());
+    // Beside the pay button on Stripe's page: that it renews, and how to stop it.
+    for (const tier of PLAN_TIERS) {
+      const pick = chosen[tier];
+      const terms = pick !== undefined ? renewalTerms(pick.price) : '';
+      if (pick !== undefined && terms !== '') await deps.planCatalog.showRenewalTerms(pick.url, terms);
+    }
   } catch (error) {
     const recoverable = (error as { recoverable?: boolean }).recoverable !== false;
     const message = error instanceof Error ? error.message : String(error);
