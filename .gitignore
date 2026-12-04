@@ -53,7 +53,3 @@ storybook-static/
 
 # Playwright visual review screenshots
 e2e/.visual-shots/
-
-# The UK map file, cut by the deploy (docs/runbooks/map-tiles.md)
-maptiles/
-apps/web/public/tiles/

@@ -17,15 +17,6 @@
   "hosting": {
     "public": "apps/web/dist",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "headers": [
-      {
-        "source": "/tiles/**",
-        "headers": [
-          { "key": "Content-Type", "value": "application/octet-stream" },
-          { "key": "Cache-Control", "value": "public, max-age=86400" }
-        ]
-      }
-    ],
     "rewrites": [
       { "source": "/api/**", "function": { "functionId": "dispatch", "region": "europe-west2" } },
       { "source": "/health", "function": { "functionId": "dispatch", "region": "europe-west2" } },
