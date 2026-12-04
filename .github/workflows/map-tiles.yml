@@ -1,0 +1,64 @@
+# Cuts the UK background map from the newest Protomaps OpenStreetMap build
+# and uploads it to the map bucket (infrastructure/environments/production/
+# maptiles.tf), then checks it is served as the maps need it. Run by hand
+# (Actions → Map tiles → Run workflow): once to set it up, then once or twice
+# a year to refresh the roads. See docs/runbooks/map-tiles.md.
+name: Map tiles
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: map-tiles
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # keyless Workload Identity Federation, as the deploy
+    env:
+      PMTILES_VERSION: 1.31.2
+      PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
+      MAXZOOM: '14' # matches MAP_DATA_MAXZOOM in apps/web/src/app/BaseMap.tsx
+      UK_BBOX: '-8.75,49.8,2.0,60.95' # Scilly to Shetland, Northern Ireland included
+      BUCKET: mybackhaul-app-maptiles
+      ORIGIN: https://mybackhaul-app.web.app
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Cut the UK from the newest build
+        run: |
+          set -euo pipefail
+          curl -fsSL -o pmtiles.tgz "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          echo "${PMTILES_SHA256}  pmtiles.tgz" | sha256sum -c -
+          tar xzf pmtiles.tgz pmtiles
+          BUILD=$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | jq -r 'map(.key) | sort | last')
+          echo "map data: Protomaps build ${BUILD}"
+          ./pmtiles extract "https://build.protomaps.com/${BUILD}" uk.pmtiles --bbox="${UK_BBOX}" --maxzoom="${MAXZOOM}"
+          echo "map file: $(( $(stat -c %s uk.pmtiles) / 1048576 )) MB"
+          ./pmtiles show uk.pmtiles | head -20
+      # Written under a new name and then moved into place, so a user never
+      # reads half a file. Never compressed: the maps read byte ranges.
+      - name: Upload
+        run: |
+          set -euo pipefail
+          gcloud storage cp uk.pmtiles "gs://${BUCKET}/uk.pmtiles.next" \
+            --content-type=application/octet-stream \
+            --cache-control="public, max-age=86400"
+          gcloud storage mv "gs://${BUCKET}/uk.pmtiles.next" "gs://${BUCKET}/uk.pmtiles"
+      - name: Check it is served as the maps need it
+        run: |
+          set -euo pipefail
+          URL="https://storage.googleapis.com/${BUCKET}/uk.pmtiles"
+          curl -fsS -D headers.txt -o head.bin -H "Origin: ${ORIGIN}" -H "Accept-Encoding: gzip, br" -r 0-126 "$URL"
+          cat headers.txt
+          grep -qi '^HTTP/[0-9.]* 206' headers.txt || { echo "::error::no 206 for a range request"; exit 1; }
+          if grep -qi '^content-encoding:' headers.txt; then echo "::error::served compressed"; exit 1; fi
+          grep -qi "^access-control-allow-origin: ${ORIGIN}" headers.txt || { echo "::error::no CORS for ${ORIGIN}"; exit 1; }
+          [ "$(head -c 7 head.bin)" = "PMTiles" ] || { echo "::error::not a PMTiles file"; exit 1; }
+          echo "Map file OK at ${URL}"
