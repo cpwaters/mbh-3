@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
-import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
+import { Circle, MapContainer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import BaseMap from './BaseMap';
 import { formatGbp } from '@mbh/domain';
 import type { GeoPoint } from '../lib/geocode';
 import { milesToMetres } from '../lib/nearby';
@@ -63,10 +64,7 @@ export default function NearbyMap({
       className="h-80 sm:h-96 w-full rounded-2xl border border-gray-200 z-0"
       scrollWheelZoom={false}
     >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
+      <BaseMap />
       <FitRadius centre={centre} radiusMiles={radiusMiles} />
       <Circle
         center={[centre.lat, centre.lng]}

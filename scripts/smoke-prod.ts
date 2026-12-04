@@ -3,6 +3,8 @@
 // bad deploy is caught immediately. Base URL from SMOKE_BASE_URL.
 
 const BASE = process.env.SMOKE_BASE_URL ?? 'https://mybackhaul-app.web.app';
+// The map file (apps/web/src/app/BaseMap.tsx, docs/runbooks/map-tiles.md).
+const MAP_TILES_URL = 'https://storage.googleapis.com/mybackhaul-app-maptiles/uk.pmtiles';
 
 interface Check {
   name: string;
@@ -50,6 +52,23 @@ const checks: Check[] = [
     run: async () => {
       const res = await fetch(`${BASE}/`);
       assert(res.status === 200, `expected 200, got ${res.status}`);
+    },
+  },
+  {
+    // Every map reads the UK map file in small pieces from our own bucket. A
+    // whole file, a compressed one, or one the site may not read (CORS)
+    // leaves every map blank.
+    name: 'UK map file is served to the site in uncompressed byte ranges',
+    run: async () => {
+      const res = await fetch(MAP_TILES_URL, {
+        headers: { range: 'bytes=0-126', 'accept-encoding': 'gzip, br', origin: BASE },
+      });
+      assert(res.status === 206, `expected 206, got ${res.status}`);
+      const encoding = res.headers.get('content-encoding');
+      assert(encoding === null || encoding === 'identity', `expected no compression, got ${encoding}`);
+      assert(res.headers.get('access-control-allow-origin') === BASE, `no CORS for ${BASE}`);
+      const head = new TextDecoder().decode((await res.arrayBuffer()).slice(0, 7));
+      assert(head === 'PMTiles', `expected a PMTiles header, got ${JSON.stringify(head)}`);
     },
   },
   {

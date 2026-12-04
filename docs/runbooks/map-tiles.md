@@ -36,8 +36,14 @@ draws streets and places itself (protomaps-leaflet).
    cuts the UK from the newest Protomaps build (zoom 0–14, about 1.4 GB) and
    uploads it. It then checks that the file comes back as a 206 range response,
    uncompressed, with CORS for the site, and starting `PMTiles`.
-3. **Switch the app over.** The app moves to the file in a separate change,
-   after the workflow has passed.
+3. **The app reads the file.** `MAP_TILES_URL` in
+   `apps/web/src/app/BaseMap.tsx` points at it. After every deploy,
+   `pnpm smoke:prod` checks it is still served correctly, and fails the deploy
+   loudly if not.
+
+For local development, set `PUBLIC_MAP_TILES_URL` to point at another file
+if needed. The bucket's CORS only lets the live site read the real one, so
+local maps show markers on a plain background.
 
 ## Refreshing the map data
 
