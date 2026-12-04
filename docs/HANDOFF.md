@@ -1009,6 +1009,19 @@ ADR-0006 explains the decisions.
 - **Secrets:** `FUEL_FINDER_CLIENT_ID` and `FUEL_FINDER_CLIENT_SECRET`
   (docs/runbooks/fuel-prices.md).
 
+## Self-hosted UK map (built)
+
+- Maps no longer load images from tile.openstreetmap.org, which sent users'
+  IP addresses and the area they were viewing to a third party.
+  `apps/web/src/app/BaseMap.tsx` (protomaps-leaflet) draws the map in the
+  browser from `/tiles/uk.pmtiles` on our own hosting.
+- The deploy cuts the UK from the newest Protomaps build and caches it.
+  smoke:prod checks the file is served in uncompressed byte ranges
+  (docs/runbooks/map-tiles.md).
+- Still third parties from the browser: postcodes.io (postcode lookups) and
+  the OSRM demo server (Create Load distance, route lines). Next, move these
+  behind the server.
+
 ## Next step
 
 - Founder: run docs/runbooks/osrm.md to stand up OSRM, then set the

@@ -53,6 +53,19 @@ const checks: Check[] = [
     },
   },
   {
+    // The maps read the file in small pieces. A whole file, or a compressed
+    // one (byte ranges then point into the wrong bytes), leaves every map blank.
+    name: 'UK map file is served in uncompressed byte ranges',
+    run: async () => {
+      const res = await fetch(`${BASE}/tiles/uk.pmtiles`, { headers: { range: 'bytes=0-126', 'accept-encoding': 'gzip, br' } });
+      assert(res.status === 206, `expected 206, got ${res.status}`);
+      const encoding = res.headers.get('content-encoding');
+      assert(encoding === null || encoding === 'identity', `expected no compression, got ${encoding}`);
+      const head = new TextDecoder().decode((await res.arrayBuffer()).slice(0, 7));
+      assert(head === 'PMTiles', `expected a PMTiles header, got ${JSON.stringify(head)}`);
+    },
+  },
+  {
     name: 'Driver app page 200',
     run: async () => {
       const res = await fetch(`${BASE}/app`);

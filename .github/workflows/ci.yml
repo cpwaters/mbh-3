@@ -89,6 +89,38 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build # apps/web/dist for hosting (functions build in predeploy)
+      # The UK background map, served by our own hosting so no map server sees
+      # users' IP addresses (docs/runbooks/map-tiles.md). Cut once from the
+      # newest Protomaps OpenStreetMap build and cached; bump the cache key's
+      # version to refresh the map data. Protomaps keeps only recent builds,
+      # so no build date is pinned.
+      - id: maptiles-cache
+        uses: actions/cache@v4
+        with:
+          path: maptiles/uk.pmtiles
+          key: maptiles-uk-z14-v1
+      - if: steps.maptiles-cache.outputs.cache-hit != 'true'
+        env:
+          PMTILES_VERSION: 1.31.2
+          PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
+          MAP_TILES_MAXZOOM: '14' # matches MAP_DATA_MAXZOOM in apps/web/src/app/BaseMap.tsx
+          UK_BBOX: '-8.75,49.8,2.0,60.95' # Scilly to Shetland, Northern Ireland included
+        run: |
+          set -euo pipefail
+          curl -fsSL -o pmtiles.tgz "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          echo "${PMTILES_SHA256}  pmtiles.tgz" | sha256sum -c -
+          tar xzf pmtiles.tgz pmtiles
+          BUILD=$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | jq -r 'map(.key) | sort | last')
+          echo "map data: Protomaps build ${BUILD}"
+          mkdir -p maptiles
+          ./pmtiles extract "https://build.protomaps.com/${BUILD}" maptiles/uk.pmtiles --bbox="${UK_BBOX}" --maxzoom="${MAP_TILES_MAXZOOM}"
+          SIZE=$(stat -c %s maptiles/uk.pmtiles)
+          echo "map file: $((SIZE / 1048576)) MB"
+          # Firebase Hosting refuses files over 2 GB.
+          if [ "$SIZE" -gt 1900000000 ]; then echo "::error::UK map file is over 1.9 GB; lower MAP_TILES_MAXZOOM"; exit 1; fi
+      - run: |
+          mkdir -p apps/web/dist/tiles
+          cp maptiles/uk.pmtiles apps/web/dist/tiles/uk.pmtiles
       # Keyless auth — no service-account keys. The WIF provider's attribute
       # condition pins this repo; the repo variables come from terraform output.
       - uses: google-github-actions/auth@v3
