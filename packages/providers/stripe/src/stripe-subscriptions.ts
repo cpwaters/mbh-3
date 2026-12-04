@@ -2,7 +2,8 @@ import { SubscriptionManagerError, type SubscriptionManager, type SubscriptionSt
 import type { StripeFetch } from './stripe-rest.js';
 
 // Cancels a subscription at the end of its paid period, or takes the
-// cancellation back, for the Billing page's Cancel subscription button.
+// cancellation back, for the Billing page's Cancel subscription button; and
+// ends one at once when its company closes with its only member's account.
 export class StripeSubscriptions implements SubscriptionManager {
   constructor(private readonly stripe: StripeFetch) {}
 
@@ -21,6 +22,24 @@ export class StripeSubscriptions implements SubscriptionManager {
       throw new SubscriptionManagerError(err instanceof Error ? err.message : String(err), recoverable);
     }
   }
+
+  async cancelNow(subscriptionId: string): Promise<void> {
+    try {
+      // Stripe's defaults: no proration credit, no final invoice.
+      await this.stripe(`/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: 'DELETE' });
+    } catch (err) {
+      if (isMissing(err)) return; // already gone
+      const status = (err as { status?: number }).status;
+      // Stripe refuses (400) to cancel a subscription that has already ended.
+      if (status === 400 && /cancel(l)?ed/i.test(err instanceof Error ? err.message : '')) return;
+      const recoverable = status === undefined || status === 429 || status >= 500;
+      throw new SubscriptionManagerError(err instanceof Error ? err.message : String(err), recoverable);
+    }
+  }
+}
+
+export function isMissing(err: unknown): boolean {
+  return (err as { status?: number }).status === 404;
 }
 
 function stateOf(sub: Record<string, unknown>): SubscriptionState {

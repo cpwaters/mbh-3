@@ -11,7 +11,7 @@ import { StripeBillingWebhook, StripePlanCatalog, StripeSubscriptions, stripeFet
 import { DvlaVesRegistry } from '@mbh/provider-dvla-ves';
 import { FuelFinderSource } from '@mbh/provider-fuel-finder';
 import { buildRegistry, type DrainDeps, type HttpDispatchDeps } from '@mbh/actions';
-import type { AuthProvider, VerifiedActor } from '@mbh/provider-interfaces';
+import { AccountDirectoryError, type AccountDirectory, type AuthProvider, type VerifiedActor } from '@mbh/provider-interfaces';
 
 // The server composition root: the ONE place the concrete cloud providers are
 // chosen and injected. Everything above depends on interfaces. Built lazily
@@ -24,6 +24,18 @@ class FirebaseAuthProvider implements AuthProvider {
       return { actorId: decoded.uid, email: decoded.email ?? null };
     } catch {
       return null;
+    }
+  }
+}
+
+// Deletes the login of someone who deleted their account (drain only).
+class FirebaseAccountDirectory implements AccountDirectory {
+  async deleteLogin(actorId: string): Promise<void> {
+    try {
+      await getAuth().deleteUser(actorId);
+    } catch (err) {
+      if ((err as { code?: string }).code === 'auth/user-not-found') return; // already gone
+      throw new AccountDirectoryError(err instanceof Error ? err.message : String(err), true);
     }
   }
 }
@@ -126,6 +138,7 @@ export function getDrainDeps(): DrainDeps {
     objectStorage: new FirebaseStorageReader(),
     planCatalog: stripeSecretKey !== '' ? new StripePlanCatalog(stripeFetch(stripeSecretKey)) : null,
     subscriptions: stripeSecretKey !== '' ? new StripeSubscriptions(stripeFetch(stripeSecretKey)) : null,
+    accounts: new FirebaseAccountDirectory(),
     vehicleRegistry:
       dvlaVesApiKey !== ''
         ? new DvlaVesRegistry({ apiKey: dvlaVesApiKey, ...(dvlaVesBaseUrl !== '' ? { baseUrl: dvlaVesBaseUrl } : {}) })

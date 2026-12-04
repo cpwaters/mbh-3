@@ -58,6 +58,7 @@ function drainDeps(h: Harness): DrainDeps {
     planCatalog: null,
     vehicleRegistry: null,
     subscriptions: null,
+    accounts: null,
     fuelPrices: null,
     now: () => '2026-08-01T10:00:00.000Z',
     newId: (prefix: string) => `${prefix}-backfill-${++n}`,

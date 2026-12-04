@@ -14,7 +14,8 @@ export type TenantCapability = 'shipper' | 'carrier';
 // its members can act and its available loads are withdrawn from the browse
 // until the founder reinstates it. Absent means active — every company
 // created before suspension existed is active.
-export type TenantStatus = 'active' | 'suspended';
+// closed: its only member deleted their account (account-deletion.ts).
+export type TenantStatus = 'active' | 'suspended' | 'closed';
 
 export interface Tenant {
   tenantId: string;
@@ -30,6 +31,7 @@ export interface Tenant {
   // refused action explains itself. Kept after reinstatement as history.
   suspendedReason?: string;
   suspendedAt?: string;
+  closedAt?: string; // set when status becomes 'closed'
   // Set by the founder to switch location tracking off for this company:
   // as a shipper, its loads are not followed; as a carrier, its drivers'
   // phones report nothing. Absent means on. See tracking.ts.
@@ -56,6 +58,9 @@ export interface Member {
   // Set by the founder to switch location tracking off for this one person
   // at this one company. Absent means on.
   trackingDisabled?: boolean;
+  // Set when the person deleted their account: the name above then reads
+  // "Deleted user". The membership stays, disabled, for the history.
+  deletedAt?: string;
 }
 
 export interface Address {
@@ -220,6 +225,9 @@ export interface UserProfile {
   image: string; // profile image URL
   displayName: string; // `${firstName} ${lastName}`, kept for the nav + onboarding
   updatedAt: string;
+  // Set when they ask to delete their account; the drain then erases this
+  // profile within a minute or two.
+  deletionRequestedAt?: string;
 }
 
 // A Vehicle is a carrier's fleet asset, held under the owning carrier tenant.

@@ -3,7 +3,7 @@
 
 export type StripeFetch = (
   path: string,
-  init: { method: 'GET' | 'POST'; form?: Record<string, string> }
+  init: { method: 'GET' | 'POST' | 'DELETE'; form?: Record<string, string> }
 ) => Promise<Record<string, unknown>>;
 
 // Stripe's form encoding flattens nested params as a[b][0]=c — this takes the
