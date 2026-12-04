@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { genRequestId } from '@mbh/client';
 import { useSearchParams } from 'react-router-dom';
 import { Check, CreditCard, ExternalLink, Info } from 'lucide-react';
 import {
@@ -22,10 +23,12 @@ import {
   type BillingConfig,
   type PlanSubject,
   type PlanTier,
+  type TenantBilling,
 } from '@mbh/domain';
 import { useApp } from './context';
 import { useFeatureFlags } from '../components/useFeatureFlags';
 import { getReader } from '../lib/reader';
+import { dispatchAction } from '../lib/dispatch';
 import { PAGE } from '../components/page-width';
 
 // A company's plan: its free trial, what it is on, how much of its posting
@@ -89,6 +92,110 @@ function formatDay(iso: string | undefined | null): string {
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+// Cancel subscription, for the company's owner. Cancelling stops the plan at
+// the end of the period already paid for: nothing more is charged, and the
+// company keeps its plan until then. The server asks Stripe within a minute
+// (changeSubscription); until it has, this says the request is on its way.
+function CancelSubscription({
+  billing,
+  planLabel,
+  onChanged,
+}: {
+  billing: TenantBilling;
+  planLabel: string;
+  onChanged: () => void;
+}) {
+  const app = useApp();
+  const tenantId = app.selected?.tenantId ?? '';
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ends = formatDay(billing.currentPeriodEnd);
+  const pending = billing.change !== undefined && billing.change.error === undefined ? billing.change : null;
+  const refused = billing.change?.error ?? null;
+
+  async function send(cancel: boolean) {
+    setBusy(true);
+    setError(null);
+    const res = await dispatchAction(app.auth.getIdToken, 'changeSubscription', { tenantId, cancel }, genRequestId());
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error.message);
+      return;
+    }
+    setConfirming(false);
+    onChanged();
+  }
+
+  if (pending !== null) {
+    return (
+      <p role="status" className="mt-4 text-sm text-gray-700">
+        {pending.cancel ? 'Cancelling your subscription' : 'Keeping your subscription'} with Stripe. This usually takes
+        under a minute.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-4 space-y-3">
+      {refused !== null && (
+        <p role="alert" className="text-sm text-red-700">
+          Stripe did not make the change: {refused} Try again, or contact MyBackHaul.
+        </p>
+      )}
+      {error !== null && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      {billing.cancelAtPeriodEnd === true ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void send(false)}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-60"
+        >
+          Keep my subscription
+        </button>
+      ) : confirming ? (
+        <div className="p-4 rounded-lg border border-red-200 bg-red-50 space-y-3">
+          <p className="text-sm text-gray-800">
+            Your {planLabel} plan stays active{ends !== '' ? ` until ${ends}` : ' until the end of the period you have paid for'}.
+            After that you will not be charged again, and your company goes back to the free allowance. You can change your
+            mind any time before then.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void send(true)}
+              className="px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 disabled:opacity-60"
+            >
+              Yes, cancel my subscription
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+              className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-white"
+            >
+              Keep it
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
+        >
+          Cancel subscription
+        </button>
+      )}
+    </div>
+  );
+}
+
 type State =
   | { kind: 'loading' }
   | { kind: 'error' }
@@ -110,6 +217,9 @@ export default function Billing() {
   const ships = app.selected?.capabilities.includes('shipper') ?? false;
   const carries = app.selected?.capabilities.includes('carrier') ?? false;
   const [state, setState] = useState<State>({ kind: 'loading' });
+  // Bumped to read the plan again: after a cancel request, and while one is
+  // on its way to Stripe.
+  const [version, setVersion] = useState(0);
   const { flags, loading: flagsLoading } = useFeatureFlags();
   // A company that does both, with the combined plan switched on.
   const combined = ships && carries && flags.dualOperator;
@@ -148,7 +258,15 @@ export default function Billing() {
     return () => {
       cancelled = true;
     };
-  }, [tenantId, carries]);
+  }, [tenantId, carries, version]);
+
+  const waitingOnStripe =
+    state.kind === 'ready' && state.plan.billing?.change !== undefined && state.plan.billing.change.error === undefined;
+  useEffect(() => {
+    if (!waitingOnStripe) return;
+    const timer = setTimeout(() => setVersion((v) => v + 1), 10_000);
+    return () => clearTimeout(timer);
+  }, [waitingOnStripe, version]);
 
   const now = new Date().toISOString();
   const email = app.auth.session?.email ?? null;
@@ -269,6 +387,9 @@ export default function Billing() {
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             )}
+            {subscribed && isOwner && billing !== undefined && (
+              <CancelSubscription billing={billing} planLabel={PLAN_LABELS[tier]} onChanged={() => setVersion((v) => v + 1)} />
+            )}
           </section>
 
           <section>
@@ -289,6 +410,9 @@ export default function Billing() {
                         <>
                           {formatGbp(price)}
                           <span className="text-sm font-medium text-gray-500"> / month</span>
+                          <span className="block text-xs font-normal text-gray-500 mt-0.5">
+                            Renews monthly until you cancel. Cancel any time here.
+                          </span>
                         </>
                       ) : (
                         <span className="text-base text-gray-500">Price on request</span>

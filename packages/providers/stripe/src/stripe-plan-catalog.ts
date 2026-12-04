@@ -4,7 +4,8 @@ import type { StripeFetch } from './stripe-rest.js';
 
 // Reads, for the drain, what a payment link sells at Stripe: the price's
 // amount, currency and billing period, and the plan it is tagged with. Prices
-// are set in Stripe by the founder; nothing here writes to Stripe.
+// are set in Stripe by the founder. The one write is the renewal terms beside
+// each plan link's pay button (showRenewalTerms).
 //
 // Stripe finds a payment link by its id, not its address, so the account's
 // links are listed (a page at a time) and the one with the pasted address
@@ -53,6 +54,27 @@ export class StripePlanCatalog implements PlanCatalog {
         }
       }
       return found;
+    } catch (err) {
+      if (err instanceof PlanCatalogError) throw err;
+      const status = (err as { status?: number }).status;
+      const recoverable = status === undefined || status === 429 || status >= 500;
+      throw new PlanCatalogError(err instanceof Error ? err.message : String(err), recoverable);
+    }
+  }
+
+  async showRenewalTerms(url: string, terms: string): Promise<'updated' | 'unchanged'> {
+    try {
+      const link = await this.findLink(url);
+      if (link === undefined) {
+        throw new PlanCatalogError(`Stripe has no payment link at ${url}, so its renewal terms could not be set.`, false);
+      }
+      const shown = (link.custom_text as { submit?: { message?: string } | null } | null | undefined)?.submit?.message;
+      if (shown === terms) return 'unchanged';
+      await this.stripe(`/v1/payment_links/${String(link.id)}`, {
+        method: 'POST',
+        form: { 'custom_text[submit][message]': terms },
+      });
+      return 'updated';
     } catch (err) {
       if (err instanceof PlanCatalogError) throw err;
       const status = (err as { status?: number }).status;

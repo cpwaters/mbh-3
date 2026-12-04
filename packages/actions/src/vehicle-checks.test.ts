@@ -51,6 +51,7 @@ function drainDeps(h: Harness, registry: InMemoryVehicleRegistry | null, now = '
     objectStorage: new InMemoryObjectStorage(),
     planCatalog: null,
     vehicleRegistry: registry,
+    subscriptions: null,
     fuelPrices: null,
     now: () => now,
     newId: (prefix: string) => `${prefix}-drain-${++n}`,

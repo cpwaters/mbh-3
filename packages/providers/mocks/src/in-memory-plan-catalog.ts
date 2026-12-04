@@ -35,6 +35,17 @@ export class InMemoryPlanCatalog implements PlanCatalog {
     return this;
   }
 
+  // The renewal terms each link shows beside its pay button.
+  readonly terms = new Map<string, string>();
+
+  async showRenewalTerms(url: string, terms: string): Promise<'updated' | 'unchanged'> {
+    this.calls.push(`terms:${url}`);
+    if (!this.links.has(url)) throw new PlanCatalogError(`Stripe has no payment link at ${url}.`, false);
+    if (this.terms.get(url) === terms) return 'unchanged';
+    this.terms.set(url, terms);
+    return 'updated';
+  }
+
   async priceForPaymentLink(url: string): Promise<LinkedPrice> {
     this.calls.push(url);
     if (this.fail !== null) {

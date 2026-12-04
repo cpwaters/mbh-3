@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  renewalTerms,
   checkAcceptAllowed,
   checkLoadAllowance,
   effectivePlan,
@@ -364,3 +365,19 @@ describe('a plan from a product’s name', () => {
   });
 });
 
+
+describe('renewalTerms', () => {
+  it('says the price, that it renews, how to cancel and what happens then', () => {
+    expect(renewalTerms({ pence: 4_900, interval: 'month', intervalCount: 1 })).toBe(
+      'This subscription renews automatically at £49.00 every month until you cancel. ' +
+        'Cancel at any time in MyBackHaul under Billing, Cancel subscription. ' +
+        'Your plan then stays active until the end of the month you have paid for, and you will not be charged again.'
+    );
+  });
+
+  it('names other periods, and says nothing for a one-off payment', () => {
+    expect(renewalTerms({ pence: 49_000, interval: 'year', intervalCount: 1 })).toMatch(/every year until.*end of the year you have paid for/);
+    expect(renewalTerms({ pence: 12_000, interval: 'month', intervalCount: 3 })).toMatch(/every 3 months until/);
+    expect(renewalTerms({ pence: 4_900, interval: null, intervalCount: 1 })).toBe('');
+  });
+});

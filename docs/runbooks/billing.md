@@ -169,6 +169,35 @@ every price it has read as each plan's (`platformConfig/pricePlans`), so a
 subscriber to that price gets the plan, even after you move the plan on to a
 new link.
 
+### Renewal terms on Stripe's checkout page
+
+Every time the drain reads a plan's link (saving a link, **Refresh prices from
+Stripe**, **Fill links from Stripe**), it puts the renewal terms beside that
+link's pay button. They come from `renewalTerms` in `packages/domain/src/billing.ts`:
+
+> This subscription renews automatically at £49.00 every month until you
+> cancel. Cancel at any time in MyBackHaul under Billing, Cancel subscription.
+> Your plan then stays active until the end of the month you have paid for,
+> and you will not be charged again.
+
+The price is the link's own, so the terms change with it. A link that already
+says exactly this is left alone. Stripe shows the text under **Payment Links →
+the link → Custom text → Pay button**. Don't edit it there, because the next
+read puts it back.
+
+**After deploying this for the first time**, press **Refresh prices from
+Stripe** once, so the links you already have get the terms.
+
+### Cancelling
+
+An owner cancels on the Billing page (**Cancel subscription**, then confirm). The
+drain sets `cancel_at_period_end` on the subscription (`changeSubscription`),
+so the plan runs to the end of the month already paid for and is not
+charged again. **Keep my subscription** takes the cancellation back until then.
+The customer portal still offers the same cancellation, plus the card and
+invoices. A failure (no Stripe key, or Stripe refusing) shows on the owner's
+Billing page and in Activity as `changeSubscription.failed`.
+
 ## 5. Prove it end to end
 
 There is no test mode, so this is one real, small payment that you then

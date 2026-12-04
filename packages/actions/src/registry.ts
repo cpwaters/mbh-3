@@ -35,6 +35,7 @@ import { checkAllVehiclesHandler, recheckVehicleHandler } from './actions/vehicl
 import {
   recordBillingEventHandler,
   setBillingConfigHandler,
+  changeSubscriptionHandler,
   setCompanyPlanHandler,
   refreshPlanPricesHandler,
   importPlanLinksHandler,
@@ -73,6 +74,7 @@ const HANDLERS: readonly AnyHandler[] = [
   setMemberRoleHandler,
   recordBillingEventHandler,
   setBillingConfigHandler,
+  changeSubscriptionHandler,
   refreshPlanPricesHandler,
   importPlanLinksHandler,
   setCompanyPlanHandler,
@@ -130,6 +132,7 @@ export const IDEMPOTENT_ACTION_TYPES: readonly string[] = [
   'setMemberRole',
   'recordBillingEvent',
   'setBillingConfig',
+  'changeSubscription',
   'refreshPlanPrices',
   'importPlanLinks',
   'recheckVehicle',
